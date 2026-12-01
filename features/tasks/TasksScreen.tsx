@@ -614,6 +614,7 @@ export default function TasksScreen({ groupId: fromRoute }: { groupId?: string }
           inGroup={inGroup}
           companies={byId}
           groupLooks={groupLooks}
+          responsiblePeople={listing.responsibleCounts.people}
           today={today}
           leaving={new Set(leaving.keys())}
           all={live}

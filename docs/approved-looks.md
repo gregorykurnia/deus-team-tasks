@@ -1,5 +1,8 @@
 # Looks the design approves on purpose; the fresh-eyes checker is told not to report them
 
+- In Tasks, multiple Responsible people use overlapping avatars without adjacent names. Individual owners show a first name, and the stack's accessible label lists everyone. Source: design guide §4.5 and `redesign/design/prototype/assets/tasks.js`, Responsible cell.
+- The signed-out sidebar shows both Sign in and the Live workspace status. Tasks are available with optional sign-in, which enables personal features. Source: `docs/implementation/sign-in-screens.html`, signed-out sidebar and default email screen.
+
 - Phone filters scroll sideways in one row; a partly visible next filter at the right edge is intentional and reachable by swiping. Source: `redesign/design/design-guide.md`, Filter button pattern (line 284).
 
 - Sheet action edges differ from field edges: the approved prototype uses 24px body gutters and 18px header/footer action gutters on desktop (20px body, 12px header and 14px footer on phone). Source: `redesign/design/prototype/assets/app.css`, `.sheet-head`, `.sheet-body`, `.sheet-foot`.

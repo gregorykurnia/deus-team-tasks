@@ -54,10 +54,22 @@ async function expectResponsibleEllipsis(label: Locator) {
 
 function responsibleLook(page: Page, info: TestInfo, name: string) {
   return page.screenshot({
-    path: info.outputPath(`${page.viewportSize()!.width}-responsible-${name}.png`),
+    path: info.outputPath(`T1-review-${page.viewportSize()!.width}-responsible-${name}.png`),
     animations: "disabled",
     style: "nextjs-portal { display: none; }",
   });
+}
+
+async function expectAlignedResponsibleCounts(page: Page) {
+  const counts = responsibleMenu(page).getByText(/^\s*\([\d,]+\)\s*$/);
+  await expect(counts).toHaveCount(4);
+  const edges = await counts.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().right));
+  expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
+}
+
+function mayaRow(page: Page, title: string) {
+  return rows(page).filter({ has: page.getByRole("link", { name: title, exact: true }) })
+    .getByRole("img", { name: "Responsible: Maya Chen", exact: true });
 }
 
 test("T1: Responsible filters tasks in All, a group and Done, and survives reload", async ({ page }, info) => {
@@ -72,6 +84,7 @@ test("T1: Responsible filters tasks in All, a group and Done, and survives reloa
   const mayaTasks = ["Review hiring brief", "Schedule calls", "Send meeting notes"];
   await page.goto("/tasks");
   await expect(rows(page)).toHaveCount(5);
+  await expect(mayaRow(page, "Send meeting notes")).toBeVisible();
   const select = filter(page, "Select");
   const details = filter(page, "Details shown");
   await expect(select).toBeVisible();
@@ -82,6 +95,7 @@ test("T1: Responsible filters tasks in All, a group and Done, and survives reloa
   const names = ["Anyone or no one", "Maya Chen (3)", `${longResponsible} (1)`, "William (1)", "No one yet (1)"];
   await expect(choices).toHaveCount(names.length);
   for (const [index, name] of names.entries()) await expect(choices.nth(index)).toHaveAccessibleName(name);
+  await expectAlignedResponsibleCounts(page);
   await expectResponsibleEllipsis(responsibleMenu(page).getByText(longResponsible, { exact: true }));
   await responsibleLook(page, info, "menu");
   await responsibleChoice(page, "Maya Chen", 3).click();
@@ -150,6 +164,7 @@ test("T1: the Responsible menu and clear button fit on a phone", { tag: "@phone"
   await expect(rows(page)).toHaveCount(5);
   await filter(page, "Responsible").tap();
   await withinPhone(responsibleMenu(page));
+  await expectAlignedResponsibleCounts(page);
   await expectResponsibleEllipsis(responsibleMenu(page).getByText(longResponsible, { exact: true }));
   await responsibleLook(page, info, "menu");
   await responsibleChoice(page, "Maya Chen", 3).tap();
@@ -162,12 +177,41 @@ test("T1: the Responsible menu and clear button fit on a phone", { tag: "@phone"
   await withinPhone(filter(page, "Clear the responsible filter"));
   await filter(page, /^Responsible\s*Maya Chen$/).tap();
   await withinPhone(responsibleMenu(page));
+  await expectAlignedResponsibleCounts(page);
   await responsibleLook(page, info, "menu");
   await responsibleChoice(page, longResponsible, 1).tap();
   await expect(rows(page)).toHaveCount(1);
   await withinPhone(filter(page, "Clear the responsible filter"));
   await expectResponsibleEllipsis(filter(page, /^Responsible/).getByText(longResponsible, { exact: true }));
   await responsibleLook(page, info, "long");
+});
+
+test("T1: Responsible spelling stays consistent in a group, Parked and Done", { tag: "@phone" }, async ({ page, isMobile }, info) => {
+  test.setTimeout(90_000);
+  await seedGroups([{ id: "g1", name: "Hiring", order: 1 }]);
+  const scenes = [
+    { name: "group", url: "/tasks/groups/g1", fields: { taskGroup: "Hiring" } },
+    { name: "parked", url: "/tasks?view=parked", fields: { parkedAt: Date.now() } },
+    { name: "done", url: "/tasks?view=done", fields: { completed: true, completedAt: Date.now() } },
+  ];
+  await seedTasks(scenes.flatMap(({ name, fields }) => [
+    task(`${name}-brief`, { ...fields, task: "Review the brief", endDate: isoDay(1), responsible: ["Maya Chen"] }),
+    task(`${name}-notes`, { ...fields, task: "Send the notes", endDate: isoDay(2), responsible: ["maya chen"] }),
+  ]));
+
+  for (const { name, url } of scenes) {
+    await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    await page.goto(url);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(mayaRow(page, "Review the brief")).toBeVisible();
+    await expect(mayaRow(page, "Send the notes")).toBeVisible();
+    await responsibleLook(page, info, name);
+    if (isMobile) {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await expect(mayaRow(page, "Send the notes")).toBeVisible();
+      await responsibleLook(page, info, name);
+    }
+  }
 });
 
 test("W5, W6: open tasks by deadline with a count per kind, and the kind switch narrows them", async ({ page }) => {

@@ -24,9 +24,10 @@ import {
   type WidthKey,
 } from "@/lib/taskColumns";
 import type { CompaniesById } from "@/lib/kinds";
+import { nameKey } from "@/lib/people";
 import type { SubtaskCount } from "@/lib/subtasks";
 import type { EditableColumn } from "@/lib/taskCells";
-import type { SortDir, TaskSortKey, TaskView } from "@/lib/taskQueries";
+import type { ResponsibleCounts, SortDir, TaskSortKey, TaskView } from "@/lib/taskQueries";
 import type { Task } from "@/lib/types";
 import Button from "@/ui/Button";
 import type { GroupLook } from "@/ui/GroupBadge";
@@ -60,6 +61,7 @@ interface TaskListProps {
   inGroup: boolean;
   companies: CompaniesById;
   groupLooks: ReadonlyMap<string, GroupLook>;
+  responsiblePeople: ResponsibleCounts["people"];
   today: string;
   leaving: ReadonlySet<string>;
   all: ReadonlyMap<string, Task>; // every task by id, for a subtask's parent
@@ -74,9 +76,10 @@ interface TaskListProps {
   selecting?: { head: boolean | "mixed"; chosen: ReadonlySet<string>; onHead: () => void; onToggle: (id: string) => void };
 }
 
-export default function TaskList({ tasks, hidden, pageSize, columns: chosen, widths, onWidths, view, sort, inGroup, companies, groupLooks, today, leaving, all, subtaskCounts, folding, hrefFor, onSort, onToggleDone, onMore, onEdit, selecting }: TaskListProps) {
+export default function TaskList({ tasks, hidden, pageSize, columns: chosen, widths, onWidths, view, sort, inGroup, companies, groupLooks, responsiblePeople, today, leaving, all, subtaskCounts, folding, hrefFor, onSort, onToggleDone, onMore, onEdit, selecting }: TaskListProps) {
   const columns = inGroup ? chosen.filter((c) => c !== "group") : chosen;
   const shown = new Set(tasks.map((t) => t.id));
+  const responsibleNames = new Map(responsiblePeople.map(({ key, name }) => [key, name]));
   const tableRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState<ColumnWidths>({}); // the widths last measured, for a handle's value
@@ -189,7 +192,8 @@ export default function TaskList({ tasks, hidden, pageSize, columns: chosen, wid
             {tasks.map((t) => (
               <TaskListRow
                 key={t.id}
-                task={t}
+                // Keep the stored task for row actions. Display the same spelling as the Responsible menu.
+                task={{ ...t, responsible: [...new Set((t.responsible ?? []).map((name) => responsibleNames.get(nameKey(name)) ?? name))] }}
                 companies={companies}
                 today={today}
                 href={hrefFor(t.id)}

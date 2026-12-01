@@ -206,12 +206,15 @@ export default function TaskFilters({ state, inGroup, sort, shown, responsible, 
             <span className={styles.responsiblePerson}>
               <Avatar name={name} size="chip" />
               <span className={styles.responsibleName} title={name}>{name}</span>
-              <span> ({count.toLocaleString("en-GB")})</span>
+              <span className={styles.responsibleCount}> ({count.toLocaleString("en-GB")})</span>
             </span>
           </MenuChoice>
         ))}
         <MenuChoice checked={responsibleKey === "-"} onSelect={() => onResponsible("-")}>
-          No one yet ({responsible.unassigned.toLocaleString("en-GB")})
+          <span className={styles.responsiblePerson}>
+            <span className={styles.responsibleName}>No one yet</span>
+            <span className={styles.responsibleCount}> ({responsible.unassigned.toLocaleString("en-GB")})</span>
+          </span>
         </MenuChoice>
       </Menu>
 
