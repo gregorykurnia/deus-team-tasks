@@ -9,6 +9,7 @@ import {
   directionLabels,
   effectiveSort,
   emptyCase,
+  filtersOn,
   listTasks,
   parseTaskView,
   sortedByHead,
@@ -52,7 +53,26 @@ describe("the view in the address", () => {
   });
 
   it("starts on open tasks of every kind with nothing filtered", () => {
-    expect(view()).toEqual({ kind: "all", view: "open", q: "", due: null, status: null, type: null, idle: null, range: "week", sort: null, dir: null });
+    expect(view()).toEqual({ kind: "all", view: "open", q: "", due: null, status: null, type: null, resp: null, idle: null, range: "week", sort: null, dir: null });
+  });
+
+  it.each(["Maya Chen", "-", "Alexandra Gabrielle Montgomery-Winterbottom"])("keeps Responsible %s in the address and across views until cleared", (name) => {
+    const state = view(new URLSearchParams({ resp: name }).toString());
+    expect(state.resp).toBe(name);
+    expect(viewParams(state, false).get("resp")).toBe(name);
+    const parked = switchedView(state, "parked");
+    const done = switchedView(parked, "done");
+    expect(view(viewParams(parked, false).toString()).resp).toBe(name);
+    expect(view(viewParams(done, true).toString(), true).resp).toBe(name);
+    expect(filtersOn(done)).toBe(true);
+    expect(viewParams(clearedFilters(done), false, new URLSearchParams({ resp: name, task: "a" })).toString()).toBe("task=a&view=done");
+  });
+
+  it("treats a blank Responsible address as the default and a stale one as an active filter", () => {
+    expect(view("resp=++").resp).toBeNull();
+    const stale = view("resp=Someone+who+left");
+    expect(emptyCase(stale, false, 0, false, false)).toEqual({ case: "no-match" });
+    expect(emptyCase({ ...stale, idle: 14 }, false, 1, false, true)).toEqual({ case: "no-match" });
   });
 
   it("reads what Today links with: ?due=, ?kind=, ?idle=, ?q=", () => {
@@ -107,6 +127,28 @@ describe("the view in the address", () => {
   it("writes no kind inside a group", () => {
     expect(viewParams({ ...view(), kind: "client" }, true).has("kind")).toBe(false);
   });
+});
+
+it("counts Responsible in the current kind, group and view before applying the other filters", () => {
+  const work = [
+    task({ responsible: ["Maya Chen"], endDate: "2026-10-19", taskType: "Follow Up", linkedClientId: 1, taskGroup: "Hiring" }),
+    task({ responsible: ["Maya Chen"], linkedClientId: 1 }),
+    task({ responsible: ["William"], taskGroup: "Hiring" }),
+    task({ responsible: ["Ana"], linkedClientId: 1, completed: true, completedAt: at(19) }),
+    task({ responsible: ["Parked Person"], linkedClientId: 1, parkedAt: at(19) }),
+  ];
+  const list = (query: string, group: string | null = null) => listTasks(work, view(query, group !== null), group, companies, TODAY);
+  const prospect = list("kind=prospect");
+  expect(prospect.responsibleCounts.people).toMatchObject([{ name: "Maya Chen", count: 2 }]);
+  const filtered = list("kind=prospect&due=overdue&type=Follow+Up&resp=maya+chen");
+  expect(ids(filtered.sorted)).toEqual([work[0].id]);
+  expect(filtered.matched).toBe(1);
+  expect(filtered.responsibleCounts).toEqual(prospect.responsibleCounts);
+  expect(list("resp=William", "Hiring").responsibleCounts.people.map((p) => p.name)).toEqual(["Maya Chen", "William"]);
+  expect(ids(list("kind=prospect&view=done&resp=Ana").sorted)).toEqual([work[3].id]);
+  expect(list("kind=prospect&view=done").responsibleCounts.people.map((p) => p.name)).toEqual(["Ana"]);
+  expect(ids(list("kind=prospect&view=parked&resp=Parked+Person").sorted)).toEqual([work[4].id]);
+  expect(list("kind=prospect&view=parked").responsibleCounts.people.map((p) => p.name)).toEqual(["Parked Person"]);
 });
 
 describe("sorting", () => {

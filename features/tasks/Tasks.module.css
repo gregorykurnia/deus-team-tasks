@@ -50,6 +50,34 @@
   padding: 6px 14px 12px;
 }
 
+.filterActions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.responsibleFilter {
+  flex: none;
+}
+
+.responsibleFilter b {
+  max-inline-size: 13ch;
+}
+
+.responsiblePerson {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.responsibleName {
+  max-inline-size: min(20ch, calc(100vw - 156px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .result {
   margin: 0;
   padding: 0 14px 8px;
@@ -363,10 +391,6 @@
   }
 
   .filters::-webkit-scrollbar {
-    display: none;
-  }
-
-  .filters > .spacer {
     display: none;
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { companiesById, DEAL_DONE_STATUS, kindOf } from "@/lib/kinds";
-import { countByKind, defaultSort, filterTasks, fold, sortTasks, todaySections } from "@/lib/taskQueries";
+import { countByKind, countResponsible, defaultSort, filterTasks, fold, sortTasks, todaySections } from "@/lib/taskQueries";
 import type { Task } from "@/lib/types";
 
 const TODAY = "2026-10-20";
@@ -15,6 +15,39 @@ const companies = companiesById([
   { id: 2, company: "Arunika Labs", status: DEAL_DONE_STATUS },
 ] as PipelineEntry[]);
 const ctx = { companies, today: TODAY };
+
+describe("Responsible", () => {
+  const tasks = [
+    task("pair", { responsible: ["Maya Chen", "William"] }),
+    task("maya", { responsible: ["  Maya  Chen ", "Maya Chen", "maya chen"] }),
+    task("lowercase", { responsible: ["maya  chen"] }),
+    task("ana", { responsible: ["Ana"] }),
+    task("empty", { informed: [{ name: "Maya Chen" }] }),
+    task("missing", { responsible: undefined }),
+    task("blank", { responsible: ["", "   ", "-"] }),
+  ];
+
+  it("matches any Responsible name by case and spacing, and ignores Informed", () => {
+    expect(filterTasks(tasks, { responsible: "  maya  chen  " }, ctx).map((t) => t.id)).toEqual(["pair", "maya", "lowercase"]);
+    expect(filterTasks(tasks, { responsible: "William" }, ctx).map((t) => t.id)).toEqual(["pair"]);
+    expect(filterTasks(tasks, { responsible: "-" }, ctx).map((t) => t.id)).toEqual(["empty", "missing", "blank"]);
+    expect(filterTasks(tasks, { responsible: "-", search: "missing" }, ctx).map((t) => t.id)).toEqual(["missing"]);
+    expect(filterTasks(tasks, { responsible: "   " }, ctx)).toEqual(tasks);
+  });
+
+  it("counts each task once per person, merges spellings and sorts by count then name", () => {
+    expect(countResponsible(tasks)).toEqual({
+      people: [
+        { key: "maya chen", name: "Maya Chen", count: 3 },
+        { key: "ana", name: "Ana", count: 1 },
+        { key: "william", name: "William", count: 1 },
+      ],
+      unassigned: 3,
+    });
+    expect(countResponsible([...tasks, task("another", { responsible: ["maya chen"] })]).people[0])
+      .toEqual({ key: "maya chen", name: "maya chen", count: 4 });
+  });
+});
 
 describe("kinds of work (guide 5.2)", () => {
   it("tells internal, prospect and client work apart", () => {

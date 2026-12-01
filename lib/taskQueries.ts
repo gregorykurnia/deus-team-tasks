@@ -2,6 +2,7 @@
 import { daysBetween, isoOf, todayIso } from "./dates";
 import { kindOf, linkedCompany, type CompaniesById, type Kind } from "./kinds";
 import { isParked } from "./parking";
+import { nameKey, tidyName } from "./people";
 import { taskStatus, type TaskStatus } from "./taskStatus";
 import { dueBucket, idleDays, type DueBucket } from "./urgency";
 import type { Task, TaskType } from "./types";
@@ -17,6 +18,7 @@ export interface TaskFilter {
   status?: Exclude<TaskStatus, "done"> | null; // To Do or In Progress, open tasks only
   minIdleDays?: number | null; // "No action for", company tasks only
   type?: TaskType | "-" | null; // "-" means no task type
+  responsible?: string | null; // "-" means no one yet
   finishedWithinDays?: number | null; // Done view: 7, 30, or any time
 }
 
@@ -43,14 +45,56 @@ export function matchesSearch(task: Task, query: string, ctx: QueryContext): boo
     task.taskType,
     task.touchPoint,
     task.keyPoints,
-    ...task.responsible,
+    ...(task.responsible ?? []),
     ...task.informed.map((p) => `${p.name} ${p.note ?? ""}`),
   ].some((v) => typeof v === "string" && v.toLowerCase().includes(q));
+}
+
+function responsibleNames(task: Pick<Task, "responsible">): string[] {
+  if (!Array.isArray(task.responsible)) return [];
+  return task.responsible
+    .filter((name) => typeof name === "string")
+    .map(tidyName)
+    .filter((name) => name && name !== "-");
+}
+
+export interface ResponsibleCounts {
+  people: { key: string; name: string; count: number }[];
+  unassigned: number;
+}
+
+export function countResponsible(tasks: Pick<Task, "responsible">[]): ResponsibleCounts {
+  const counts = new Map<string, { count: number; spellings: Map<string, number> }>();
+  let unassigned = 0;
+  for (const task of tasks) {
+    const names = new Set(responsibleNames(task));
+    if (names.size === 0) unassigned++;
+    const counted = new Set<string>();
+    for (const name of names) {
+      const key = nameKey(name);
+      let entry = counts.get(key);
+      if (!entry) {
+        entry = { count: 0, spellings: new Map() };
+        counts.set(key, entry);
+      }
+      if (!counted.has(key)) entry.count++;
+      counted.add(key);
+      entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
+    }
+  }
+  const people = Array.from(counts, ([key, { count, spellings }]) => {
+    const [[name]] = [...spellings].sort(([a, aCount], [b, bCount]) =>
+      bCount - aCount || a.localeCompare(b, undefined, { caseFirst: "upper" })
+    );
+    return { key, name, count };
+  }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { people, unassigned };
 }
 
 export function filterTasks<T extends TaskWithDone>(tasks: T[], filter: TaskFilter, ctx: QueryContext): T[] {
   const today = ctx.today ?? todayIso();
   const view = filter.view;
+  const responsible = nameKey(filter.responsible ?? "");
   return tasks.filter((t) => {
     if (view === "open" && !isOpen(t, today)) return false;
     if (view === "parked" && !isParked(t, today)) return false;
@@ -76,6 +120,10 @@ export function filterTasks<T extends TaskWithDone>(tasks: T[], filter: TaskFilt
     }
     if (filter.type === "-" && t.taskType) return false;
     if (filter.type && filter.type !== "-" && t.taskType !== filter.type) return false;
+    if (responsible) {
+      const names = responsibleNames(t);
+      return responsible === "-" ? names.length === 0 : names.some((name) => nameKey(name) === responsible);
+    }
     return true;
   });
 }

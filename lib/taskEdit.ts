@@ -4,7 +4,7 @@ import type { PipelineEntry } from "./clientTypes";
 import { companyPatchFrom } from "./companyDates";
 import { isIsoDay } from "./dates";
 import { isParked } from "./parking";
-import { namesInUse } from "./people";
+import { nameKey, namesInUse, tidyName } from "./people";
 import { newSubtask } from "./subtasks";
 import { validateCalendarTimes } from "./taskCalendar";
 import { isTaskGroupName, requireTaskGroupName, TaskGroupError } from "./taskGroupModel";
@@ -44,8 +44,7 @@ export interface TaskChangesValidation {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
-const tidyName = (name: string) => name.trim().replace(/\s+/g, " ");
-export const nameKey = (name: string) => tidyName(name).toLowerCase();
+export { nameKey } from "./people";
 export const editsResponsibleMembership = ({ set }: TaskChange) =>
   set?.addResponsible !== undefined || set?.removeResponsible !== undefined;
 export const editsTaskGroup = ({ set }: TaskChange) => set?.taskGroup !== undefined;

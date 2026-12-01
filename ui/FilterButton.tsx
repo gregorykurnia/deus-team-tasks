@@ -17,13 +17,14 @@ interface FilterButtonProps {
   onClick: () => void;
   onClear?: () => void;
   ref?: Ref<HTMLButtonElement>;
+  className?: string;
 }
 
-export default function FilterButton({ label, hideLabel, value, summary, icon, expanded, onClick, onClear, ref }: FilterButtonProps) {
+export default function FilterButton({ label, hideLabel, value, summary, icon, expanded, onClick, onClear, ref, className }: FilterButtonProps) {
   const on = !!value;
   const shown = value ?? summary;
   return (
-    <span className={on ? `${styles.filter} ${styles.on}` : styles.filter}>
+    <span className={[styles.filter, on && styles.on, className].filter(Boolean).join(" ")}>
       <button ref={ref} type="button" className={styles.main} aria-haspopup="menu" aria-expanded={expanded} onClick={onClick}>
         {icon && <Icon name={icon} size={15} />}
         <span className={hideLabel ? "sr-only" : undefined}>{label}</span>

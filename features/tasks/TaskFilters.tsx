@@ -3,11 +3,12 @@
 // The filters, sort and details shown above the list (guide 6.2, 4.3, 5.6). A filter that's on shows its value and a
 // round × that clears it. Sort and Finished always have a choice, so they show it without being "on". Select, beside
 // Details shown, turns selecting several on and off (guide 4.7).
-import { useRef, useState, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTaskTypes } from "@/desk/DeskData";
+import { nameKey } from "@/lib/people";
 import { COLUMNS, DEFAULT_COLUMNS, toggleColumn, type ColumnId } from "@/lib/taskColumns";
 import { STATUS_LABELS } from "@/lib/taskStatus";
-import type { SortDir, TaskSortKey } from "@/lib/taskQueries";
+import type { ResponsibleCounts, SortDir, TaskSortKey } from "@/lib/taskQueries";
 import {
   directionLabels,
   sortMenuKeys,
@@ -18,11 +19,12 @@ import {
   type StatusChoice,
   type TaskViewState,
 } from "@/lib/taskView";
+import Avatar from "@/ui/Avatar";
 import FilterButton, { FilterToggle } from "@/ui/FilterButton";
 import Menu, { MenuCheck, MenuChoice, MenuFoot, MenuHeading, MenuItem, MenuNumber, MenuSeparator } from "@/ui/Menu";
 import styles from "./Tasks.module.css";
 
-type Which = "due" | "status" | "range" | "type" | "idle" | "sort" | "details";
+type Which = "due" | "status" | "range" | "type" | "resp" | "idle" | "sort" | "details";
 
 const DUE_LABELS: Record<DueChoice, string> = { overdue: "Overdue", soon: "Next 3 days", active: "Under way today", nodate: "No dates" };
 const RANGE_LABELS: Record<FinishedRange, string> = { week: "Last 7 days", month: "Last 30 days", all: "Any time" };
@@ -34,6 +36,8 @@ interface TaskFiltersProps {
   inGroup: boolean;
   sort: { key: TaskSortKey; dir: SortDir };
   shown: ColumnId[];
+  responsible: ResponsibleCounts;
+  onResponsible: (name: string | null) => void;
   onState: (next: TaskViewState) => void;
   onShown: (shown: ColumnId[]) => void;
   onResetWidths?: () => void; // when columns were dragged to other widths (N26)
@@ -42,13 +46,15 @@ interface TaskFiltersProps {
   selectRef?: Ref<HTMLButtonElement>; // gets focus back when selecting stops
 }
 
-export default function TaskFilters({ state, inGroup, sort, shown, onState, onShown, onResetWidths, selecting, onSelecting, selectRef }: TaskFiltersProps) {
+export default function TaskFilters({ state, inGroup, sort, shown, responsible, onResponsible, onState, onShown, onResetWidths, selecting, onSelecting, selectRef }: TaskFiltersProps) {
   const taskTypes = useTaskTypes();
   const [open, setOpen] = useState<Which | null>(null);
   const dueRef = useRef<HTMLButtonElement>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
   const rangeRef = useRef<HTMLButtonElement>(null);
   const typeRef = useRef<HTMLButtonElement>(null);
+  const responsibleRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const idleRef = useRef<HTMLButtonElement>(null);
   const sortRef = useRef<HTMLButtonElement>(null);
   const detailsRef = useRef<HTMLButtonElement>(null);
@@ -59,9 +65,29 @@ export default function TaskFilters({ state, inGroup, sort, shown, onState, onSh
   const idleApplies = state.view === "open" && !inGroup && state.kind !== "internal";
   const customIdle = state.idle !== null && !IDLE_CHOICES.includes(state.idle);
   const dirs = directionLabels(sort.key);
+  const responsibleKey = nameKey(state.resp ?? "");
+  const responsibleValue = responsibleKey === "-" ? "No one yet" : responsible.people.find((p) => p.key === responsibleKey)?.name ?? state.resp;
+
+  // Keep the active pill and its clear button inside the scrolling filter row as either one changes width.
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    const pill = responsibleRef.current?.parentElement;
+    if (!responsibleValue || !toolbar || !pill) return;
+    const reveal = () => {
+      if (toolbar.scrollWidth <= toolbar.clientWidth) return;
+      const gutter = parseFloat(getComputedStyle(toolbar).paddingInlineEnd);
+      const row = toolbar.getBoundingClientRect();
+      const box = pill.getBoundingClientRect();
+      if (box.right + gutter > row.right) toolbar.scrollLeft += box.right + gutter - row.right;
+      else if (box.left - gutter < row.left) toolbar.scrollLeft += box.left - gutter - row.left;
+    };
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [responsibleValue, state.view]);
 
   return (
-    <div className={styles.filters} role="toolbar" aria-label="Filter and sort">
+    <div ref={toolbarRef} className={styles.filters} role="toolbar" aria-label="Filter and sort">
       {done ? (
         <FilterButton ref={rangeRef} icon="clock" label="Finished" summary={RANGE_LABELS[state.range]} expanded={open === "range"} onClick={() => toggle("range")} />
       ) : state.view === "open" ? (
@@ -95,6 +121,16 @@ export default function TaskFilters({ state, inGroup, sort, shown, onState, onSh
         onClick={() => toggle("type")}
         onClear={() => onState({ ...state, type: null })}
       />
+      <FilterButton
+        ref={responsibleRef}
+        className={styles.responsibleFilter}
+        icon="people"
+        label="Responsible"
+        value={responsibleValue}
+        expanded={open === "resp"}
+        onClick={() => toggle("resp")}
+        onClear={() => onResponsible(null)}
+      />
       {idleApplies && (
         <FilterButton
           ref={idleRef}
@@ -107,9 +143,10 @@ export default function TaskFilters({ state, inGroup, sort, shown, onState, onSh
         />
       )}
       <FilterButton ref={sortRef} icon="sort" label="Sort" summary={sortSummary(sort.key, sort.dir)} expanded={open === "sort"} onClick={() => toggle("sort")} />
-      <span className={styles.spacer} />
-      <FilterToggle ref={selectRef} icon="checks" label={selecting ? "Selecting" : "Select"} pressed={selecting} onClick={onSelecting} />
-      <FilterButton ref={detailsRef} icon="cols" label="Details shown" expanded={open === "details"} onClick={() => toggle("details")} />
+      <span className={styles.filterActions}>
+        <FilterToggle ref={selectRef} icon="checks" label={selecting ? "Selecting" : "Select"} pressed={selecting} onClick={onSelecting} />
+        <FilterButton ref={detailsRef} icon="cols" label="Details shown" expanded={open === "details"} onClick={() => toggle("details")} />
+      </span>
 
       <Menu open={open === "due"} anchorRef={dueRef} onClose={close} label="Due">
         <MenuHeading>Due</MenuHeading>
@@ -156,6 +193,25 @@ export default function TaskFilters({ state, inGroup, sort, shown, onState, onSh
         ))}
         <MenuChoice checked={state.type === "-"} onSelect={() => onState({ ...state, type: "-" })}>
           No type
+        </MenuChoice>
+      </Menu>
+
+      <Menu open={open === "resp"} anchorRef={responsibleRef} onClose={close} label="Responsible">
+        <MenuHeading>Responsible</MenuHeading>
+        <MenuChoice checked={!responsibleKey} onSelect={() => onResponsible(null)}>
+          Anyone or no one
+        </MenuChoice>
+        {responsible.people.map(({ key, name, count }) => (
+          <MenuChoice key={key} checked={responsibleKey === key} onSelect={() => onResponsible(name)}>
+            <span className={styles.responsiblePerson}>
+              <Avatar name={name} size="chip" />
+              <span className={styles.responsibleName} title={name}>{name}</span>
+              <span> ({count.toLocaleString("en-GB")})</span>
+            </span>
+          </MenuChoice>
+        ))}
+        <MenuChoice checked={responsibleKey === "-"} onSelect={() => onResponsible("-")}>
+          No one yet ({responsible.unassigned.toLocaleString("en-GB")})
         </MenuChoice>
       </Menu>
 

@@ -1,6 +1,6 @@
 // All tasks and task groups (task 3.3, guide 6.2): the list with its kind switch, filters, sort and details shown, marking done
 // from the list, 100 rows at a time, and making, renaming, starring and deleting a task group.
-import type { Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { company, isoDay, seedCompanies, seedGroups, seedTasks, storedById, stored, task } from "./data";
 
@@ -26,6 +26,149 @@ async function seedMixed() {
     task("done1", { task: "Order the chairs", completed: true, completedAt: Date.now() - 86_400_000 }),
   ]);
 }
+
+const longResponsible = "Alexandra Gabrielle Montgomery-Winterbottom";
+const responsibleMenu = (page: Page) => page.getByRole("menu", { name: "Responsible" });
+
+async function seedResponsible() {
+  await seedGroups([{ id: "g1", name: "Hiring", order: 1 }]);
+  await seedTasks([
+    task("brief", { task: "Review hiring brief", responsible: ["Maya Chen", "William"], taskGroup: "Hiring", endDate: isoDay(1) }),
+    task("calls", { task: "Schedule calls", responsible: ["Maya Chen"], taskGroup: "Hiring", endDate: isoDay(2) }),
+    task("notes", { task: "Send meeting notes", responsible: ["maya chen"], endDate: isoDay(3) }),
+    task("budget", { task: "Draft the budget", informed: [{ name: "Maya Chen" }], taskGroup: "Hiring", endDate: isoDay(4) }),
+    task("checklist", { task: "Update the checklist", responsible: [longResponsible], endDate: isoDay(5) }),
+    task("done-maya", { task: "Share the agenda", responsible: ["Maya Chen"], completed: true, completedAt: Date.now() }),
+    task("done-william", { task: "Share the slides", responsible: ["William"], completed: true, completedAt: Date.now() }),
+  ]);
+}
+
+function responsibleChoice(page: Page, name: string, count: number) {
+  return responsibleMenu(page).getByRole("menuitemradio", { name: `${name} (${count})`, exact: true });
+}
+
+async function expectResponsibleEllipsis(label: Locator) {
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+}
+
+function responsibleLook(page: Page, info: TestInfo, name: string) {
+  return page.screenshot({
+    path: info.outputPath(`${page.viewportSize()!.width}-responsible-${name}.png`),
+    animations: "disabled",
+    style: "nextjs-portal { display: none; }",
+  });
+}
+
+test("T1: Responsible filters tasks in All, a group and Done, and survives reload", async ({ page }, info) => {
+  test.setTimeout(90_000); // Several cold routes and reloads share this flow.
+  await seedResponsible();
+  const titles = () => rows(page).getByRole("link", { name: /^(Review hiring brief|Schedule calls|Send meeting notes|Draft the budget|Update the checklist|Share the agenda|Share the slides)$/ });
+  const pick = async (name: string, count: number) => {
+    await filter(page, /^Responsible/).click();
+    await responsibleChoice(page, name, count).click();
+  };
+  const clear = () => filter(page, "Clear the responsible filter").click();
+  const mayaTasks = ["Review hiring brief", "Schedule calls", "Send meeting notes"];
+  await page.goto("/tasks");
+  await expect(rows(page)).toHaveCount(5);
+  const select = filter(page, "Select");
+  const details = filter(page, "Details shown");
+  await expect(select).toBeVisible();
+  await expect(details).toBeVisible();
+  expect((await select.boundingBox())!.y).toBe((await details.boundingBox())!.y);
+  await filter(page, "Responsible").click();
+  const choices = responsibleMenu(page).getByRole("menuitemradio");
+  const names = ["Anyone or no one", "Maya Chen (3)", `${longResponsible} (1)`, "William (1)", "No one yet (1)"];
+  await expect(choices).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) await expect(choices.nth(index)).toHaveAccessibleName(name);
+  await expectResponsibleEllipsis(responsibleMenu(page).getByText(longResponsible, { exact: true }));
+  await responsibleLook(page, info, "menu");
+  await responsibleChoice(page, "Maya Chen", 3).click();
+  await expect(titles()).toHaveText(mayaTasks);
+  await expect(page.getByText(/^3 of 5 open tasks/)).toBeVisible();
+  await expect(page).toHaveURL(/resp=Maya\+Chen/);
+  await page.reload();
+  await expect(titles()).toHaveText(mayaTasks);
+  await expect(filter(page, /^Responsible\s*Maya Chen$/)).toBeVisible();
+
+  await filter(page, "Select").click();
+  const selection = page.getByRole("region", { name: "Selected tasks" });
+  await selection.getByRole("button", { name: "Select all 3" }).click();
+  await expect(selection).toContainText("All 3 selected");
+  await expect(rows(page).getByRole("checkbox", { checked: true })).toHaveCount(3);
+  await filter(page, "Selecting").click();
+  await clear();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page).toHaveURL("/tasks");
+  await pick("Maya Chen", 3);
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page).toHaveURL("/tasks");
+
+  await pick("No one yet", 1);
+  await expect(page).toHaveURL(/resp=-$/);
+  await page.reload();
+  await expect(titles()).toHaveText(["Draft the budget"]);
+  await expect(filter(page, /^Responsible\s*No one yet$/)).toBeVisible();
+
+  await page.goto("/tasks/groups/g1");
+  await expect(rows(page)).toHaveCount(3);
+  await pick("Maya Chen", 2);
+  await expect(titles()).toHaveText(mayaTasks.slice(0, 2));
+  await expect(page).toHaveURL(/groups\/g1\?resp=Maya\+Chen/);
+
+  await page.goto("/tasks");
+  await expect(rows(page)).toHaveCount(5);
+  await page.getByRole("group", { name: "Open, parked or done" }).getByRole("button", { name: "Done" }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await pick("Maya Chen", 1);
+  await expect(titles()).toHaveText(["Share the agenda"]);
+  await expect(page).toHaveURL(/view=done&resp=Maya\+Chen/);
+
+  await page.goto(`/tasks?${new URLSearchParams({ resp: longResponsible })}`);
+  await expect(titles()).toHaveText(["Update the checklist"]);
+  await expectResponsibleEllipsis(filter(page, /^Responsible/).getByText(longResponsible, { exact: true }));
+  await responsibleLook(page, info, "long-link");
+  await page.goto("/tasks?resp=Someone+who+left");
+  await expect(page.getByText(/Nothing matches these filters/)).toBeVisible();
+  await expect(filter(page, /^Responsible\s*Someone who left$/)).toBeVisible();
+  await responsibleLook(page, info, "no-match");
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect(rows(page)).toHaveCount(5);
+});
+
+test("T1: the Responsible menu and clear button fit on a phone", { tag: "@phone" }, async ({ page, isMobile }, info) => {
+  test.skip(!isMobile, "The filter row scrolls sideways on phones.");
+  await seedResponsible();
+  const withinPhone = async (target: Locator) => {
+    await expect(target).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+  };
+
+  await page.goto("/tasks");
+  await expect(rows(page)).toHaveCount(5);
+  await filter(page, "Responsible").tap();
+  await withinPhone(responsibleMenu(page));
+  await expectResponsibleEllipsis(responsibleMenu(page).getByText(longResponsible, { exact: true }));
+  await responsibleLook(page, info, "menu");
+  await responsibleChoice(page, "Maya Chen", 3).tap();
+  await expect(rows(page)).toHaveCount(3);
+  await withinPhone(filter(page, /^Responsible\s*Maya Chen$/));
+  await withinPhone(filter(page, "Clear the responsible filter"));
+  await responsibleLook(page, info, "maya");
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  await withinPhone(filter(page, "Clear the responsible filter"));
+  await filter(page, /^Responsible\s*Maya Chen$/).tap();
+  await withinPhone(responsibleMenu(page));
+  await responsibleLook(page, info, "menu");
+  await responsibleChoice(page, longResponsible, 1).tap();
+  await expect(rows(page)).toHaveCount(1);
+  await withinPhone(filter(page, "Clear the responsible filter"));
+  await expectResponsibleEllipsis(filter(page, /^Responsible/).getByText(longResponsible, { exact: true }));
+  await responsibleLook(page, info, "long");
+});
 
 test("W5, W6: open tasks by deadline with a count per kind, and the kind switch narrows them", async ({ page }) => {
   await seedMixed();

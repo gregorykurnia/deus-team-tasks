@@ -95,25 +95,25 @@ export interface NameMatches {
   addNew: string | null; // the typed text, offered as a new name
 }
 
-const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
-const keyOf = (s: string) => tidy(s).toLowerCase();
+export const tidyName = (name: string) => name.trim().replace(/\s+/g, " ");
+export const nameKey = (name: string) => tidyName(name).toLowerCase();
 
 // Names already in use come first: those that start with the text, then those with a word that starts with
 // it, then the rest, A to Z within each. People already chosen are left out. The typed text is offered as a
 // new name unless it is already in use or already chosen, ignoring case and extra spaces.
 export function matchNames(query: string, names: NameCount[], chosen: string[]): NameMatches {
-  const typed = tidy(query);
-  const q = typed.toLowerCase();
-  const taken = new Set(chosen.map(keyOf));
-  const free = names.filter((n) => !taken.has(keyOf(n.name)));
+  const typed = tidyName(query);
+  const q = nameKey(typed);
+  const taken = new Set(chosen.map(nameKey));
+  const free = names.filter((n) => !taken.has(nameKey(n.name)));
   const rank = (name: string) => {
-    const k = keyOf(name);
+    const k = nameKey(name);
     if (k.startsWith(q)) return 0;
     return k.split(" ").some((word) => word.startsWith(q)) ? 1 : 2;
   };
-  const existing = (q ? free.filter((n) => keyOf(n.name).includes(q)) : free).sort(
+  const existing = (q ? free.filter((n) => nameKey(n.name).includes(q)) : free).sort(
     (a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name)
   );
-  const inUse = taken.has(q) || names.some((n) => keyOf(n.name) === q);
+  const inUse = taken.has(q) || names.some((n) => nameKey(n.name) === q);
   return { existing, addNew: typed && !inUse ? typed : null };
 }

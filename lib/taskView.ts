@@ -1,7 +1,8 @@
 // What All tasks and a task group show (guide 6.2, 5.6, 5.7): the view held in the address, the list it makes, and which
 // empty state to say when the list is empty. The address holds only the view's own params, so ?task= and ?newGroup= pass.
-import { KINDS, type CompaniesById, type Kind } from "./kinds";
-import { countByKind, defaultSort, filterTasks, sortTasks, type SortDir, type TaskSortKey, type TaskView } from "./taskQueries";
+import { KINDS, kindOf, type CompaniesById, type Kind } from "./kinds";
+import { tidyName } from "./people";
+import { countByKind, countResponsible, defaultSort, filterTasks, sortTasks, type ResponsibleCounts, type SortDir, type TaskSortKey, type TaskView } from "./taskQueries";
 import { nestSubtasks, subtasksStandIn } from "./subtasks";
 import type { TaskStatus } from "./taskStatus";
 import type { Task, TaskType } from "./types";
@@ -18,6 +19,7 @@ export interface TaskViewState {
   due: DueChoice | null; // open tasks only
   status: StatusChoice | null; // open tasks only: To Do or In Progress
   type: TaskType | "-" | null; // "-" is no task type
+  resp: string | null; // "-" is no one yet
   idle: number | null; // open company tasks: days without action
   range: FinishedRange; // done tasks: finished within
   sort: TaskSortKey | null; // null is the default for the view
@@ -26,7 +28,7 @@ export interface TaskViewState {
 
 export const PAGE_SIZE = 100;
 
-export const VIEW_PARAMS = ["kind", "view", "q", "due", "status", "type", "idle", "range", "sort", "dir", "focus"] as const;
+export const VIEW_PARAMS = ["kind", "view", "q", "due", "status", "type", "resp", "idle", "range", "sort", "dir", "focus"] as const;
 
 const DUE_CHOICES: DueChoice[] = ["overdue", "soon", "active", "nodate"];
 const RANGES: FinishedRange[] = ["week", "month", "all"];
@@ -116,6 +118,7 @@ export function parseTaskView(params: URLSearchParams, inGroup: boolean): TaskVi
     due: view === "open" && DUE_CHOICES.includes(dueParam) ? dueParam : null,
     status: view === "open" && statusParam ? statusParam : null,
     type: typeParam?.trim() || null,
+    resp: tidyName(params.get("resp") ?? "") || null,
     idle: idleApplies && Number.isInteger(idleParam) && idleParam >= 1 && idleParam <= 999 ? idleParam : null,
     range: view === "done" && RANGES.includes(rangeParam) ? rangeParam : "week",
     sort,
@@ -134,6 +137,7 @@ export function viewParams(state: TaskViewState, inGroup: boolean, current: URLS
   put("due", state.view === "open" ? state.due : null);
   put("status", state.view === "open" && state.status ? STATUS_PARAMS[state.status] : null);
   put("type", state.type);
+  put("resp", state.resp);
   put("idle", state.view === "open" && !inGroup && state.kind !== "internal" && state.idle ? String(state.idle) : null);
   if (state.view === "done" && state.range !== "week") put("range", state.range);
   if (state.sort) {
@@ -168,17 +172,18 @@ export function switchedView(state: TaskViewState, view: TaskView): TaskViewStat
 }
 
 export function filtersOn(state: TaskViewState): boolean {
-  return !!(state.q.trim() || state.type || (state.view === "open" && (state.due || state.status || state.idle)));
+  return !!(state.q.trim() || state.type || state.resp || (state.view === "open" && (state.due || state.status || state.idle)));
 }
 
 export function clearedFilters(state: TaskViewState): TaskViewState {
-  return { ...state, q: "", due: null, status: null, type: null, idle: null };
+  return { ...state, q: "", due: null, status: null, type: null, resp: null, idle: null };
 }
 
 export interface TaskListing<T extends Task> {
   scoped: T[]; // this view of this group or of every task, before the kind and the filters
   counts: Record<Kind | "all", number>;
   total: number; // what the kind switch leaves, before search and filters
+  responsibleCounts: ResponsibleCounts;
   sorted: T[];
   matched: number; // the tasks that match, a main task listed through its subtasks included (N31)
 }
@@ -195,18 +200,17 @@ export function listTasks<T extends Task & { completedAt?: number }>(
   const scoped = filterTasks(tasks, { view: state.view, group }, ctx);
   const byKind = countByKind(scoped, companies);
   const counts = { all: scoped.length, ...byKind };
-  const total = group !== null || state.kind === "all" ? scoped.length : counts[state.kind];
+  const inKind = group !== null || state.kind === "all" ? scoped : scoped.filter((t) => kindOf(t, companies) === state.kind);
   const narrowed = filterTasks(
-    scoped,
+    inKind,
     {
       view: state.view,
-      kind: group !== null ? undefined : state.kind,
-      group,
       search: state.q,
       due: state.due,
       status: state.status,
       minIdleDays: state.idle,
       type: state.type,
+      responsible: state.resp,
       finishedWithinDays: state.range === "week" ? 7 : state.range === "month" ? 30 : null,
     },
     ctx
@@ -214,7 +218,14 @@ export function listTasks<T extends Task & { completedAt?: number }>(
   const { key, dir } = effectiveSort(state);
   const ordered = sortTasks(narrowed, key, dir, ctx);
   // By deadline the list is flat, each subtask at its own date (N31); any other order keeps subtasks under their task.
-  return { scoped, counts, total, sorted: key === "end" ? subtasksStandIn(ordered) : nestSubtasks(ordered), matched: narrowed.length };
+  return {
+    scoped,
+    counts,
+    total: inKind.length,
+    responsibleCounts: countResponsible(inKind),
+    sorted: key === "end" ? subtasksStandIn(ordered) : nestSubtasks(ordered),
+    matched: narrowed.length,
+  };
 }
 
 export type EmptyCase =
@@ -236,8 +247,8 @@ export function emptyCase(
   anyFinishedHere: boolean,
   anyTasks: boolean
 ): EmptyCase {
-  if (filtersOn(state) && scopedCount > 0) {
-    const onlyIdle = state.idle && !state.q.trim() && !state.type && !state.due && !state.status;
+  if (state.resp || (filtersOn(state) && scopedCount > 0)) {
+    const onlyIdle = state.idle && !state.q.trim() && !state.type && !state.resp && !state.due && !state.status;
     return onlyIdle ? { case: "idle", days: state.idle! } : { case: "no-match" };
   }
   if (state.view === "done") {

@@ -684,12 +684,14 @@ export default function TasksScreen({ groupId: fromRoute }: { groupId?: string }
       </div>
       {!inGroup && state.q.trim() && <AlsoFound query={state.q} />}
       <section className={styles.panel} aria-label={group?.name ?? "Tasks"}>
-        {ready && (
+        {listing && (
           <TaskFilters
             state={state}
             inGroup={inGroup}
             sort={sort}
             shown={columns}
+            responsible={listing.responsibleCounts}
+            onResponsible={(resp) => update((now) => ({ ...now, resp }))}
             onState={(next) => update(() => next)}
             onShown={setColumns}
             onResetWidths={Object.keys(widths).length ? () => setWidths({}) : undefined}
@@ -865,7 +867,7 @@ function Empty({
         </EmptyState>
       );
     case "no-match": {
-      const onlySearch = !state.type && !state.due && !state.idle;
+      const onlySearch = !state.type && !state.resp && !state.due && !state.status && !state.idle;
       const others = !onlySearch ? " with these filters" : "";
       return (
         <EmptyState
