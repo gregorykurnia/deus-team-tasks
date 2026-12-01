@@ -178,7 +178,7 @@ describe("changing a company", () => {
     const c = co(1, { status: "To Follow Up" });
     const tasks = [
       task("open", { linkedClientId: 1 }),
-      task("own", { linkedClientId: 1, parkedAt: 5, parkedUntil: "2026-12-01" }), // parked on its own already
+      task("own", { linkedClientId: 1, parkedAt: 5, parkedUntil: "2099-12-01" }), // parked on its own already
       task("done", { linkedClientId: 1, completed: true }),
       task("other", { linkedClientId: 2 }),
     ];
@@ -188,7 +188,7 @@ describe("changing a company", () => {
     expect(parked.tasksChanged).toBe(1);
     expect(await readFields("clients", "pipeline/1")).toMatchObject({ parkedAt: 1000, parkedUntil: "2026-11-03" });
     expect(await readFields("tasks", "tasks/open")).toMatchObject({ parkedAt: 1000, parkedUntil: "2026-11-03" });
-    expect(await readFields("tasks", "tasks/own")).toMatchObject({ parkedAt: 5, parkedUntil: "2026-12-01" });
+    expect(await readFields("tasks", "tasks/own")).toMatchObject({ parkedAt: 5, parkedUntil: "2099-12-01" });
     expect(await readFields("tasks", "tasks/done")).not.toHaveProperty("parkedAt");
 
     await parked.undo();

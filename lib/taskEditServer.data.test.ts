@@ -19,7 +19,7 @@ const ORIGIN = "https://tasks.example.test";
 const parent: Task = { ...TASK_PLAN_INTERNAL_PARENT, id: "parent", task: "Fictional launch", linkedClientId: TASK_PLAN_PROSPECT.id };
 const child: Task = { ...parent, id: "child", parentId: parent.id, task: "Draft memo", keyPoints: "Needle in notes", startedAt: 10, order: 101 };
 const done: Task = { ...child, id: "done", task: "Completed memo", completed: true, completedAt: 20 };
-const parked: Task = { ...parent, id: "parked", task: "Waiting memo", parkedAt: 30, parkedUntil: "2026-12-01" };
+const parked: Task = { ...parent, id: "parked", task: "Waiting memo", parkedAt: 30, parkedUntil: "2099-12-01" };
 const internal: Task = { ...TASK_PLAN_INTERNAL_PARENT, id: "internal", task: "Internal memo" };
 const flow = { id: "flow", steps: [{ roles: [{ names: ["Flow Only"] }] }], decision: { branches: [{ roles: [{ names: ["Outcome Only"] }] }] } };
 
