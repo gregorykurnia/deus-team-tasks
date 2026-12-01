@@ -4,7 +4,8 @@ import { leaveClockFile } from "./tests/support/leaveClock";
 // Smoke tests run against the Firestore emulator, never live data.
 // Playwright starts the emulator and one dev server, and stops both afterwards. Not a production build: lib/emulator.ts
 // never connects a production build to the emulator, so such a run would reach the live projects.
-const PORT = 3100;
+// SMOKE_PORT moves the app when another project's dev server already holds 3100 (the emulator stays on 8180).
+const PORT = Number(process.env.SMOKE_PORT) || 3100;
 
 export default defineConfig({
   testDir: "tests/smoke",

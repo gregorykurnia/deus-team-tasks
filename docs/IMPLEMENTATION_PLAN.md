@@ -50,7 +50,7 @@ the address, so a link or a reload keeps it.
 | ID | Task | Pick | Done |
 |---|---|---|---|
 | T1 | Responsible filter on Tasks: state, address and matching in `lib/taskView.ts` and `lib/taskQueries.ts`, a person list with counts, the button and menu in `features/tasks/TaskFilters.tsx`, wiring in `TasksScreen.tsx`, unit tests, a test in `tests/smoke/tasks-screen.spec.ts`, the open item and N44. [look] | Sol xHigh | 2026-12-01 · Done |
-| R1 | Phase review: the filter in a task group and in Parked and Done, a stale `?resp=` link, Select all with the filter on, other links that carry the view (`VIEW_PARAMS` readers), the phone row; quick fixes, fix rows for the rest. [no look] | Opus 5.5 High | |
+| R1 | Phase review: the filter in a task group and in Parked and Done, a stale `?resp=` link, Select all with the filter on, other links that carry the view (`VIEW_PARAMS` readers), the phone row; quick fixes, fix rows for the rest. [no look] | Opus 5.5 High | 2026-12-01 · Done |
 
 **T1 is done when:**
 - Unit tests show a task with Responsible `["Maya Chen", "William"]` kept for `maya chen` and for `William`, a task

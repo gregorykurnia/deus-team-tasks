@@ -82,8 +82,16 @@ export default function TaskFilters({ state, inGroup, sort, shown, responsible, 
       else if (box.left - gutter < row.left) toolbar.scrollLeft += box.left - gutter - row.left;
     };
     reveal();
-    window.addEventListener("resize", reveal);
-    return () => window.removeEventListener("resize", reveal);
+    // Only a change of width moves the row: a phone's address bar showing or hiding also fires resize, and that
+    // mustn't pull a row the user scrolled to Sort or Details back to this pill.
+    let width = toolbar.clientWidth;
+    const onResize = () => {
+      if (toolbar.clientWidth === width) return;
+      width = toolbar.clientWidth;
+      reveal();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [responsibleValue, state.view]);
 
   return (

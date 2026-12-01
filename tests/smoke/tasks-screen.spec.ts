@@ -173,6 +173,18 @@ test("T1: the Responsible menu and clear button fit on a phone", { tag: "@phone"
   await withinPhone(filter(page, "Clear the responsible filter"));
   await responsibleLook(page, info, "maya");
 
+  // R1: a height-only resize (a phone's address bar) leaves the filter row where the user scrolled it.
+  const toolbar = page.getByRole("toolbar", { name: "Filter and sort" });
+  const scrolledToEnd = await toolbar.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft;
+  });
+  expect(scrolledToEnd).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await toolbar.evaluate((el) => el.scrollLeft)).toBe(scrolledToEnd);
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await page.setViewportSize({ width: 320, height: 720 });
   await withinPhone(filter(page, "Clear the responsible filter"));
   await filter(page, /^Responsible\s*Maya Chen$/).tap();
