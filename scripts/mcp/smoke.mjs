@@ -27,7 +27,7 @@ const taskPlanCalendar = browser || selection === "--only=task-plan-calendar";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HOST = "127.0.0.1";
-const PORT = 3100;
+const PORT = 3130;
 const ORIGIN = `http://${HOST}:${PORT}`;
 const SECRET = "mcp-smoke-emulator-only";
 const METHODS = ["GET", "POST", "DELETE", "HEAD", "OPTIONS", "PUT", "PATCH"];

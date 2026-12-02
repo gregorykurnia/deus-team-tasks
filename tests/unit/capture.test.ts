@@ -6,7 +6,7 @@ import { protoData } from "../../scripts/compare/seed.mjs";
 import { parseMap, plan } from "../../scripts/compare/states.mjs";
 import { isRenderingCrawler } from "@/lib/crawlers";
 
-const url = "http://localhost:3100/plan";
+const url = "http://localhost:3130/plan";
 
 describe("local browser captures", () => {
   it("uses the smoke browser's identity and preserves the iPhone install state", () => {

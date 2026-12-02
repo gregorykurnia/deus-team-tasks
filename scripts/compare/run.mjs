@@ -5,7 +5,7 @@
 //   node scripts/compare/run.mjs [--only <regex on the state id>] [--size desktop,laptop,phone,narrow] [--force] [--servers]
 //
 // With --servers it starts the Firestore emulator, `next dev` and a static server for the prototype, and stops them after.
-// Without it, they must be running already (emulator 8180, app 3100, prototype 4100).
+// Without it, they must be running already (emulator 8180, app 3130, prototype 4100).
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -31,7 +31,7 @@ const SIZES = {
 };
 const sizes = opt("size")?.split(",") ?? ["desktop", "phone"];
 if (sizes.some((size) => !Object.hasOwn(SIZES, size))) throw new Error(`Unknown comparison size: ${opt("size")}`);
-const APP = "http://localhost:3100";
+const APP = "http://localhost:3130";
 const PROTO = "http://localhost:4100";
 const TODAY = new Date("2026-10-20T09:00:00+07:00");
 
@@ -43,7 +43,7 @@ async function startServers() {
     children.push(c);
   };
   run("npx", ["firebase", "emulators:start", "--only", "firestore", "--project", "demo-deus"]);
-  run("npx", ["next", "dev", "--port", "3100"], { NEXT_PUBLIC_USE_EMULATOR: "1", CALENDAR_FAKE: "1", GOOGLE_EVENTS_CALENDAR_ID: "test-calendar" });
+  run("npx", ["next", "dev", "--port", "3130"], { NEXT_PUBLIC_USE_EMULATOR: "1", CALENDAR_FAKE: "1", GOOGLE_EVENTS_CALENDAR_ID: "test-calendar" });
   run("python3", ["-m", "http.server", "4100"], {}, path.join(ROOT, "redesign/design/prototype"));
   for (const url of ["http://127.0.0.1:8180", APP, PROTO]) for (let i = 0; i < 120; i++) { try { if ((await fetch(url)).status < 500) break; } catch {} await sleep(1000); }
 }

@@ -10,7 +10,7 @@ import { test as base, expect } from "./fixtures";
 
 const test = base.extend<{ connector: Client }>({
   connector: async ({ baseURL }, use) => {
-    expect(baseURL).toBe("http://localhost:3100");
+    expect(baseURL).toBe("http://localhost:3130");
     expect(EMULATOR_HOST).toBe("127.0.0.1:8180");
     const client = new Client({ name: "chat-companies-e1", version: "1.0.0" });
     try {

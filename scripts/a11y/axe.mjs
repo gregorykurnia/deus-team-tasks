@@ -5,7 +5,7 @@
 //   node scripts/a11y/axe.mjs [--only <regex on the state id>] [--size desktop|phone] [--servers] [--stress] [--distinct]
 //
 // With --servers it starts the Firestore emulator and `next dev`, and stops them after. Without it, they must be
-// running already (emulator 8180, app 3100). Stress states are left out unless --stress is given. With --distinct, states
+// running already (emulator 8180, app 3130). Stress states are left out unless --stress is given. With --distinct, states
 // that differ only in data or filters (the same screen, menu or sheet) are shot once: axe finds structure, not content.
 import fs from "node:fs";
 import path from "node:path";
@@ -27,7 +27,7 @@ const opt = (n) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] :
 const only = opt("only") ? new RegExp(opt("only")) : null;
 const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 const sizes = opt("size") ? [opt("size")] : ["desktop", "phone"];
-const APP = "http://localhost:3100";
+const APP = "http://localhost:3130";
 const TODAY = new Date("2026-10-20T09:00:00+07:00");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
@@ -36,7 +36,7 @@ const children = [];
 async function startServers() {
   const run = (argv, env = {}) => children.push(spawn("npx", argv, { cwd: ROOT, env: { ...process.env, ...env }, stdio: "ignore", detached: true }));
   run(["firebase", "emulators:start", "--only", "firestore", "--project", "demo-deus"]);
-  run(["next", "dev", "--port", "3100"], { NEXT_PUBLIC_USE_EMULATOR: "1" });
+  run(["next", "dev", "--port", "3130"], { NEXT_PUBLIC_USE_EMULATOR: "1" });
   for (const url of ["http://127.0.0.1:8180", APP]) for (let i = 0; i < 120; i++) { try { if ((await fetch(url)).status < 500) break; } catch {} await sleep(1000); }
 }
 const stopServers = () => children.forEach((c) => { try { process.kill(-c.pid, "SIGTERM"); } catch {} });

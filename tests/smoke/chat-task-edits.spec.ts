@@ -18,7 +18,7 @@ import { auditLayout } from "../../scripts/compare/layout.mjs";
 const test = base.extend<{ edits: Client }>({
   edits: async ({ baseURL }, use) => {
     // Refuse a remote target before connecting or seeding any test data.
-    expect(baseURL).toBe("http://localhost:3100");
+    expect(baseURL).toBe("http://localhost:3130");
     expect(EMULATOR_HOST).toBe("127.0.0.1:8180");
     const client = new Client({ name: "chat-task-edits-e1", version: "1.0.0" });
     try {
@@ -57,7 +57,7 @@ async function save(client: Client, changes: TaskChange[]) {
   for (const change of changes) {
     expect(saved.tasks).toContainEqual(expect.objectContaining({
       taskId: change.taskId, saved: true, deleted: change.delete === true,
-      url: `http://localhost:3100/tasks?task=${change.taskId}`,
+      url: `http://localhost:3130/tasks?task=${change.taskId}`,
     }));
   }
   expect(saved.tasks.flatMap((row) => row.calendar ? [row.calendar.status] : [])).not.toContain("failed");

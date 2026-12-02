@@ -310,7 +310,7 @@ test("email assignments appear in a morning push and Audrey’s task lists", { t
 test("E1: sign in, app and chat assignments, Tuesday summary, links, and sign out", async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000);
   page.setDefaultTimeout(20_000);
-  expect(baseURL).toBe("http://localhost:3100");
+  expect(baseURL).toBe("http://localhost:3130");
   expect(EMULATOR_HOST).toBe("127.0.0.1:8180");
   const pushes = () => readAll("tasks", "_fakePush");
   await seedCompanies([company(1, { company: "Halcyon Logistics", status: "To Follow Up" })]);
