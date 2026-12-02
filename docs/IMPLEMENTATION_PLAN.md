@@ -73,7 +73,7 @@ the address, so a link or a reload keeps it.
 
 ## Owner steps after the run
 
-- [ ] O1 *owner*: release (say "release"). No production data or settings change is needed.
+- [x] O1 *owner*: release. Live 2026-12-02 (`02c70c1`); a11y ran on Tasks and Prospects only, the full a11y scan is owed at the next release.
 
 ## Model rationale
 

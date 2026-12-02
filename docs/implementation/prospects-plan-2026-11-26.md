@@ -36,7 +36,7 @@ if added there. It works on any group, clients included, and uses the connector 
 
 ## Owner steps after the run
 
-- [ ] O1 *owner*: release (say "release"). No production data or settings change is needed.
+- [x] O1 *owner*: release. Live 2026-12-02 (`02c70c1`).
 - [ ] O2 *owner*: in a Claude chat, reconnect or refresh the team connector so it lists the new tools, then try:
   add one test prospect with a PIC, then ask for that PIC on 12 or more existing companies so you see the change table,
   say no, then yes on two of them. Check both on the Prospects page, and delete the test prospect in the app afterwards.
