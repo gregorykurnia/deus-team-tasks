@@ -247,8 +247,8 @@
   box-shadow: var(--shadow);
 }
 
-/* Leave room at the end of To approach for a save toast while a cell is open. */
-:global(body:has([data-toast-stack]:not(:empty))) .panel[data-lead-editing] {
+/* Leave room at the end of To approach for a toast (a save, Moved to Active), so the last lead isn't under it. */
+:global(body:has([data-toast-stack]:not(:empty))) .panel[data-lead-list] {
   margin-bottom: 4rem;
 }
 
@@ -596,9 +596,14 @@ button.leadButton[aria-busy="true"] {
   justify-content: center;
 }
 
+/* An empty ring until hovered or focused (guide 4.6): a tick on every lead read as already qualified. */
 .qualify svg {
   color: var(--g-lead-ink);
-  opacity: 1;
+}
+
+.qualify:enabled:hover svg,
+.qualify:focus-visible svg {
+  opacity: .6;
 }
 
 .qualify:disabled {

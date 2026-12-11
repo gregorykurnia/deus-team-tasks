@@ -477,15 +477,15 @@ const leadSignIn = (page: Page) => page.getByRole("link", { name: "Sign in to ad
 const leadCompany = (page: Page) => leadForm(page).getByRole("textbox", { name: "Company", exact: true });
 const addedLeads = async () => (await stored("clients", "pipeline")).filter((item) => item.addedBy === TEST_LEAD_PERSON && item.teamPic === TEST_LEAD_PERSON);
 
-async function signInForLeads(page: Page, next = LEADS_URL) {
+async function signInForLeads(page: Page, next = LEADS_URL, email = TEST_LEAD_EMAIL, person = TEST_LEAD_PERSON) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" }));
-  await seed("tasks", "people", [{ id: TEST_LEAD_EMAIL, email: TEST_LEAD_EMAIL, name: TEST_LEAD_PERSON, active: true }]);
+  await seed("tasks", "people", [{ id: email, email, name: person, active: true }]);
   await leadSignIn(page).click();
   await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(next)}`);
-  await page.getByRole("textbox", { name: "Work email" }).fill(TEST_LEAD_EMAIL);
+  await page.getByRole("textbox", { name: "Work email" }).fill(email);
   await page.getByRole("button", { name: "Send code", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Enter the code" })).toBeVisible();
-  const code = (await stored("tasks", "_fakeMail")).find((mail) => mail.to === TEST_LEAD_EMAIL)?.code;
+  const code = (await stored("tasks", "_fakeMail")).find((mail) => mail.to === email)?.code;
   expect(code).toMatch(/^\d{6}$/);
   for (const [index, digit] of [...String(code)].entries()) {
     await page.getByRole("textbox", { name: `Digit ${index + 1}`, exact: true }).pressSequentially(digit);
@@ -1198,4 +1198,157 @@ test("L4 look: shared quick editors still fit in the other company groups", { ta
       await sheetShot(page, `${shot}-${width}`);
     }
   }
+});
+
+// R1: the phase's cases end to end, through the screens the team uses.
+test("R1: a lead added from the row, filled in with Tab, qualified, undone and qualified again keeps every field", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedLeads(page, false);
+  await signInForLeads(page);
+  const name = "Kopi Senja Roasters";
+  await leadCompany(page).fill(name);
+  await leadCompany(page).press("Enter");
+  await expect(row(page, name)).toBeVisible();
+  await expect(leadCompany(page)).toHaveValue("");
+  const saved = async () => (await stored("clients", "pipeline")).find((item) => item.company === name);
+  await expect.poll(saved).toMatchObject({ addedBy: TEST_LEAD_PERSON, teamPic: TEST_LEAD_PERSON });
+  const { id, addedAt } = (await saved())!;
+  expect(typeof addedAt).toBe("number");
+
+  const typed: [string, string, string][] = [
+    ["Industry", "industry", "Coffee"],
+    ["Desired product", "product", "POS"],
+    ["Contact person", "pic", "Sari Wulan"],
+    ["Contact details", "contact", "sari@kopisenja.example"],
+    ["Lead source", "sourcing", "Trade fair"],
+  ];
+  await leadCell(page, name, "Industry").click();
+  for (const [label, , value] of typed) {
+    await expect(leadText(page, label)).toBeFocused();
+    await leadText(page, label).fill(value);
+    await page.keyboard.press("Tab");
+  }
+  await expect(page.getByRole("menu", { name: "PIC", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const filled = { id, addedAt, addedBy: TEST_LEAD_PERSON, teamPic: TEST_LEAD_PERSON, ...Object.fromEntries(typed.map(([, key, value]) => [key, value])) };
+  await expect.poll(saved).toMatchObject(filled);
+  const lead = await saved();
+
+  const move = tick(page, name);
+  await move.click();
+  await expect(row(page, name)).toHaveCount(0);
+  await expect.poll(saved).toMatchObject({ ...filled, _raw: false, status: "Meeting Soon" });
+  // The last cell's toast can still be up beside this one: Undo the move, not the edit.
+  await editToast(page).locator("> div").filter({ hasText: "Moved to Active" }).getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(move).toBeEnabled();
+  await expect.poll(saved).toEqual(lead);
+  await move.click();
+  await expect(row(page, name)).toHaveCount(0);
+  await expect.poll(saved).toMatchObject({ ...filled, _raw: false, status: "Meeting Soon" });
+  await page.reload();
+  await tile(page, "Active").click();
+  await expect(row(page, name)).toBeVisible();
+  expect(await stored("clients", "pipeline").then((items) => items.filter((item) => item.company === name))).toHaveLength(1);
+});
+
+test("R1: two people adding the same lead at once get two companies and both see the duplicate note", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await seedLeads(page, false);
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
+  try {
+    const second = await other.newPage();
+    await second.goto(LEADS_URL);
+    await signInForLeads(page);
+    await signInForLeads(second, LEADS_URL, "dewi.leads@deushcs.com", "Dewi Lestari");
+    const name = "Kopi Senja Roasters";
+    for (const p of [page, second]) await leadCompany(p).fill(name);
+    await Promise.all([page, second].map((p) => leadCompany(p).press("Enter")));
+    await expect.poll(async () => (await stored("clients", "pipeline")).filter((item) => item.company === name).map((item) => item.addedBy).sort())
+      .toEqual(["Dewi Lestari", TEST_LEAD_PERSON]);
+    const ids = (await stored("clients", "pipeline")).filter((item) => item.company === name).map((item) => item.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const p of [page, second]) {
+      await expect(row(p, name)).toHaveCount(2);
+      await leadCompany(p).fill(name);
+      await expect(leadForm(p).getByText(`Already in To approach: ${name}`)).toBeVisible();
+    }
+  } finally {
+    await other.close();
+  }
+});
+
+// R1 look: To approach as the team meets it, longer than the screen, signed out and in, opened from a link.
+async function seedLongLeads(page: Page) {
+  const seeded = await seedLeads(page, false);
+  const people = ["Maya Chen", "Dewi", "Budi Santoso", LONG_NAME];
+  await seedCompanies(Array.from({ length: 18 }, (_, i) => company(10 + i, {
+    company: `Lead ${String(i + 1).padStart(2, "0")} Nusantara`, _raw: true, status: "",
+    addedBy: people[i % people.length], addedAt: seeded.stamp - (i + 1) * 86_400_000,
+    industry: i % 3 ? "Retail" : "", sourcing: i % 2 ? "Referral" : "",
+  })));
+  return seeded;
+}
+
+const r1Shot = (page: Page, name: string) => page.screenshot({
+  path: `test-results/R1/${name}.png`,
+  animations: "disabled",
+  caret: "initial",
+  style: "nextjs-portal { display: none !important; }",
+});
+
+async function lastRowClear(page: Page) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(async () => {
+    const last = (await rows(page).last().boundingBox())!;
+    const toast = await editToast(page).boundingBox();
+    const nav = await page.getByRole("navigation", { name: "Main navigation" }).boundingBox();
+    const viewport = page.viewportSize()!;
+    const floors = [viewport.height, ...(toast && toast.height ? [toast.y] : []), ...(nav && nav.y > viewport.height / 2 ? [nav.y] : [])];
+    return Math.min(...floors) - last.y - last.height;
+  }).toBeGreaterThanOrEqual(0);
+}
+
+test("R1 look: To approach at 1440px signed out and in, from a link, scrolled to the end with a toast", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedLongLeads(page);
+  await expect(leadSignIn(page)).toBeVisible();
+  await expect(row(page, "Lead 18 Nusantara")).toBeVisible();
+  await page.mouse.move(1, 1);
+  // An unticked lead shows an empty ring, not a tick that reads as already qualified (guide 4.6).
+  await expect(tick(page, "Borneo Retail").locator("svg")).toHaveCSS("opacity", "0");
+  await r1Shot(page, "out-1440");
+  await signInForLeads(page);
+  await page.goto(`${LEADS_URL}&sort=addedAt&dir=asc`);
+  await expect(leadCompany(page)).toBeEnabled();
+  await page.goto(LEADS_URL);
+  await expect(leadCompany(page)).toBeEnabled();
+  await expect(row(page, "Lead 18 Nusantara")).toBeVisible();
+  await page.mouse.move(1, 1);
+  await r1Shot(page, "in-1440");
+  await tick(page, "Lead 03 Nusantara").click();
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await page.getByText("Moved to Active", { exact: true }).hover(); // a held toast stays past its 5 seconds
+  await lastRowClear(page);
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await r1Shot(page, "in-end-toast-1440");
+});
+
+test("R1 look: To approach at 390px signed out and in, scrolled to the end with a toast", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone layout");
+  test.setTimeout(120_000);
+  await seedLongLeads(page);
+  await expect(leadSignIn(page)).toBeVisible();
+  await expect(row(page, "Lead 18 Nusantara")).toBeVisible();
+  await r1Shot(page, "out-390");
+  await signInForLeads(page);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Add lead" })).toBeEnabled();
+  await expect(row(page, "Lead 18 Nusantara")).toBeVisible();
+  await r1Shot(page, "in-390");
+  await tick(page, "Lead 03 Nusantara").click();
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await page.getByText("Moved to Active", { exact: true }).hover(); // a held toast stays past its 5 seconds
+  await lastRowClear(page);
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await r1Shot(page, "in-end-toast-390");
 });
