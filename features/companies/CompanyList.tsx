@@ -345,6 +345,7 @@ export default function CompanyList(props: CompanyListProps) {
                         <span className={styles.lbl} aria-hidden="true">
                           {f.label}
                         </span>{" "}
+                        {leads && f.key === "contact" && <span className={styles.contactEdit} aria-hidden="true">Edit</span>}
                         {cell.kind === "empty" ? (
                           <span className={styles.none} aria-hidden="true">
                             –

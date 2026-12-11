@@ -781,6 +781,10 @@ button.leadButton[aria-busy="true"] {
   cursor: default;
 }
 
+.contactEdit {
+  display: none;
+}
+
 .addedBy {
   position: relative;
   display: inline-flex;
@@ -1056,7 +1060,7 @@ button.leadButton[aria-busy="true"] {
   }
 
   .leads .qualified {
-    margin-inline-start: 50px;
+    padding-inline-start: 4px;
   }
 
   .qualified {
@@ -1075,6 +1079,10 @@ button.leadButton[aria-busy="true"] {
 
   .readOnlyCell .lbl {
     flex: none;
+  }
+
+  .leads .readOnlyCell .lbl {
+    max-width: 50%;
   }
 
   .addedByName {
@@ -1107,7 +1115,7 @@ button.leadButton[aria-busy="true"] {
     inset: -4px 0;
   }
 
-  .leads .row > .cell {
+  .leads .row > .cell:not(.readOnlyCell) {
     flex-wrap: wrap;
     align-content: center;
   }
@@ -1127,6 +1135,13 @@ button.leadButton[aria-busy="true"] {
   .leads .cell[data-sheet-field="contact"] {
     flex-basis: 100%;
     row-gap: 2px;
+  }
+
+  .contactEdit {
+    display: inline;
+    margin-inline-start: auto;
+    color: var(--blue-ink);
+    font-weight: var(--w-semibold);
   }
 
   .leads .cell[data-sheet-field="contact"] .tx {

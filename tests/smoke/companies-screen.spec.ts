@@ -316,6 +316,7 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
   const clipped = (el: Element) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis";
   expect(await first.getByRole("link", { name: LONG_COMPANY }).evaluate(clipped)).toBe(true);
   expect(await first.getByText(CONTACT_DETAILS, { exact: true }).evaluate(clipped)).toBe(true);
+  await expect(leadCell(page, LONG_COMPANY, "Contact details").getByText("Edit", { exact: true })).toBeHidden();
 
   const scrollRight = page.getByRole("button", { name: "Scroll columns right" });
   const scrollLeft = page.getByRole("button", { name: "Scroll columns left" });
@@ -395,6 +396,7 @@ test("1.F1: phone lead values wrap, with only Contact details clamped", { tag: "
   await seedLeads(page);
   const first = row(page, LONG_COMPANY);
   const contact = first.getByText(CONTACT_DETAILS, { exact: true });
+  const editContact = leadCell(page, LONG_COMPANY, "Contact details").getByText("Edit", { exact: true });
   const details = first.locator("[data-lead-column]:visible");
   await expect(leadCell(page, LONG_COMPANY, "Desired product")).toContainText("Warehouse analytics");
   await expect(contact).toBeVisible();
@@ -418,10 +420,18 @@ test("1.F1: phone lead values wrap, with only Contact details clamped", { tag: "
     expect(await contact.evaluate((value) =>
       value.clientHeight / parseFloat(getComputedStyle(value).lineHeight))).toBeCloseTo(2, 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    for (const name of leadNames) {
+      const addedBy = row(page, name).locator("[data-readonly]").first();
+      const [label, value] = await addedBy.evaluate((cell) => [...cell.children].map((part) => part.getBoundingClientRect().toJSON()));
+      expect((await tick(page, name).boundingBox())!.x).toBeCloseTo(label.x, 0);
+      expect(value.x).toBeGreaterThanOrEqual(label.right);
+      expect(value.y + value.height / 2).toBeCloseTo(label.y + label.height / 2, 0);
+    }
+    await expect(editContact).toBeVisible();
   }
 
   await expect(row(page, "Legacy Holdings").locator("button[data-sheet-field]:visible")).toHaveCount(0);
-  await leadCell(page, LONG_COMPANY, "Contact details").tap();
+  await editContact.tap();
   await expect(leadText(page, "Contact details")).toHaveValue(CONTACT_DETAILS);
 });
 

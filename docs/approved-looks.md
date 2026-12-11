@@ -19,3 +19,4 @@
 - More is a phone-only bottom sheet. Opening its address above 900px closes it; its destinations and Install remain in the desktop sidebar. Source: design guide §3, More (phones), and `ui/Sheet.tsx`; the prototype's desktop More capture is not a required desktop dialog.
 - Plan’s Month grid and Day strip use an 8px inset inside the desktop panel. The filters and date heading use 14px. Source: the approved prototype’s `.mgrid-wrap`, `.wstrip`, `.filters` and `.dayhead`.
 - A declined Leave request offers admins “Mark as cancelled” because the Leave brief permits admin cancellation at any status. The confirmation names the resulting status in Requests.
+- Phone To approach cards show up to two lines of Contact details with an ellipsis when needed. Tap Edit in the row to open the full value. Source: implementation plan 1.F1.
