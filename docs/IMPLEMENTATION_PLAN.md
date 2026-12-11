@@ -11,7 +11,7 @@ fill themselves (who added it, as an avatar with their name on hover, and when) 
 the prospect list. With this plan, **To approach** on the Prospects page becomes that sheet: a quick-add row at the top
 (Company, Industry, Desired product, Contact person, Contact details, Lead source; Tab between them, Enter saves),
 **Added by** and **Added on** columns on every new company, and a **Qualified** tick that moves the lead to Active
-with Undo.
+with Undo. Every column is filled in on the list itself: Tab saves a cell and opens the next, like a sheet.
 
 ## Before the run
 
@@ -30,8 +30,9 @@ with Undo.
 | ID | Task | Pick | Done |
 |---|---|---|---|
 | L1 | Data only, nothing on screen changes: `addedBy`/`addedAt` stamped on every new company (app `addCompany`, chat's create in `lib/companyChatServer.ts`: `addedAt` only); the `contact` key; the cell values, sort and CSV export of the two in `lib/companyView.ts` and `lib/exportCsv.ts`; a `qualifyCompany` write (To approach → Active, with Undo) in `lib/companyWrites.ts`. Unit and data tests. [no look] | Sol Max | |
-| L2 | To approach list: field types, defaults, labels and order in `lib/companySettingsModel.ts`; the Added by avatar cell (focusable, native tooltip, name beside it on phone cards), the Added on cell, the Qualified tick column right after Company with its toast and Undo, newest-first default sort; tests in `tests/smoke/companies-screen.spec.ts`. Guide 4.9 and 6.5. [look] | Sol xHigh | |
+| L2 | To approach list: field types, defaults, labels, the one-time leads order (`toApproachLayout`) and widths in `lib/companySettingsModel.ts` and the list's CSS; the Added by avatar cell (focusable, native tooltip, name beside it on phone cards), the Added on cell, the Qualified tick column right after Company with its toast and Undo, newest-first default sort; tests in `tests/smoke/companies-screen.spec.ts`. Guide 4.9 and 6.5. [look] | Sol xHigh | |
 | L3 | Quick-add row (sign-in gate, Tab and Enter, suggestions, duplicate note, saving and failure states), the phone "Add lead" button and the New company sheet's Contact details field; smoke tests including one tagged `@phone`; the open item and N45. Guide 4.9, 4.11, 5.11. [look] | Sol xHigh | |
+| L4 | Sheet-style typing in To approach: Tab and Shift+Tab save and move between cells' quick editors along a row, and typing a letter on a focused text cell opens its editor with that letter (`features/companies/CellEditor.tsx`, `CompanyList.tsx`, `CompaniesScreen.tsx`); unit and smoke tests. Guide 4.9. [look] | Sol xHigh | |
 | R1 | Phase review: the cases under "R1 is done when". Quick fixes, fix rows for the rest. [look] | Opus 5.5 High | |
 
 **L1 is done when:**
@@ -48,22 +49,30 @@ with Undo.
 
 **L2 is done when:**
 - Unit tests: `readCompanySettings` on empty data lists To approach in the brief's order with labels "Desired product"
-  and "Lead source"; on stored To approach fields that renamed "How we found it" to "Origin" and hid Industry, the
-  label stays "Origin", Industry stays hidden, and Added by, Added on and Contact details land exactly where the
-  brief's merge rule puts them (the test names the full expected order). The other groups get the three fields hidden.
-- The smoke test seeds four To approach companies: two stamped this year by different people (one a one-word name,
-  one a 30+ character name), one stamped in 2025, one unstamped; one row has every cell filled. The rows show newest
-  first, the 2025 one before the unstamped one; each Added by shows the right initials, has the accessible name
-  "Added by <name>" and a `title` of the full name, and can be reached with Tab; the unstamped row shows "–" in both.
-- With the address naming another sort, that sort wins over newest first.
-- Ticking Qualified on a row removes it from To approach, the toast says "Moved to Active" with Undo, the company
-  appears in Active with status Meeting Soon, and Undo brings it back to To approach.
-- Offline, the tick is disabled.
-- Screenshots at 1440px, 1024px and 390px of To approach with the four seeded rows show the Qualified ticks right after
-  the pinned Company column without scrolling sideways, the Added by avatars as round initials in the person's colour,
-  and Added on on one line ("11 Dec 2025, 14:32" included); at 390px each card shows the tick, the avatar with the
-  name beside it and Added on, nothing cut off or overlapping. A screenshot of Active after a qualify shows the moved
-  company with its status.
+  and "Lead source"; the other groups get Added by, Added on and Contact details hidden.
+- Unit tests on the one-time order, with the live stored shape (every field stored with its label: PIC, Planned
+  outreach, Priority, Type, Industry hidden, How we found it, Notes, one own field). Without the marker it reads in the
+  brief's order, Industry still hidden, "How we found it" shown as "Lead source", the own field after Notes; the same
+  list with "How we found it" renamed "Origin" keeps "Origin". A data test: a settings save (a Fields move) stores the
+  marker and that move, and reading again keeps it.
+- The smoke test seeds four To approach companies, dated from the test's own Jakarta "today" (not a fixed year): two
+  stamped this year by different people (one a one-word name, one a 30+ character name), one stamped last year, one
+  unstamped; one row has every cell filled, with a 60+ character Contact details. The rows show newest first, last
+  year's before the unstamped one; each Added by shows the right initials and the accessible name "Added by <name>";
+  hovering it and focusing it with Tab both show a small label with the full name; hovering Added on shows the full date
+  and time; the unstamped row shows "–" in both. The browser runs with time zone UTC, and the times still show Jakarta
+  time.
+- Sorting by Added on both ways keeps the unstamped rows last; with the address naming another sort, that sort wins.
+- Ticking Qualified (by click, and by Space with it focused; its name is "Move <company> to Active") removes the row
+  from To approach, the toast says "Moved to Active" with Undo, and the company is in Active with status Meeting Soon
+  and last action today. Undo brings it back to To approach with no status and its old last action. Offline, the tick
+  is disabled. The other three groups have no Qualified column.
+- Screenshots at 1920px, 1440px, 1024px and 390px of To approach with the seeded rows: the Qualified ticks right after
+  the pinned Company column; Added by as round initials in the person's colour; Added on on one line (last year's with
+  its year); at 1920px Company through Lead source, at 1440px Company through Contact person, at 1024px Company through
+  Industry fully on screen without scrolling sideways; the long Contact details and the 30+ character company name cut
+  off with an ellipsis; the name label shown on a focused avatar at 1440px; at 390px each card shows the tick, the
+  avatar with the name beside it and Added on, with the long company name wrapping, nothing cut off or overlapping.
 - The per-change checks in `CLAUDE.md` pass.
 
 **L3 is done when:**
@@ -88,13 +97,34 @@ with Undo.
   `redesign/handoff/` passes.
 - The per-change checks in `CLAUDE.md` pass.
 
+**L4 is done when:**
+- The smoke test opens Industry on a To approach row, types, presses Tab: Industry is saved and Desired product's
+  editor is open; typing and Tab through to Lead source saves each changed cell; one toast shows at a time, for the
+  latest save, with its Undo. Tab through a cell without changing it saves nothing and shows no toast.
+- Shift+Tab goes back; Shift+Tab on the row's first field and Tab on its last both save and close, focus back on that
+  cell. Esc closes without saving, focus back on the cell.
+- Tab order follows the shown fields in their current order: with Type hidden in Fields, Tab from Priority skips it.
+  Qualified, Added by and Added on are skipped.
+- Tab in a choice editor (Priority) keeps the value and moves on.
+- With the list sorted by Industry, saving Industry with Tab opens the next editor on the same company; the list
+  re-sorts once that row's editing ends.
+- A save that fails on Tab keeps the editor open with the typed text and doesn't move on, as Enter does today.
+- Type to start: with a text cell focused, typing "P" or "+" opens its editor holding just that character (it replaces
+  the old value, as in a sheet), cursor at the end; Ctrl+C, Cmd+K and Space on a focused tick don't open an editor;
+  typing in the quick-add inputs or search doesn't either.
+- In Active, Tab in an editor behaves as it does today (the sheet keys are To approach only).
+- Screenshots at 1440px and 1024px: the editor opened by Tab on a cell near the right edge, and the one opened by
+  Shift+Tab on the first cell beside the pinned Company column, each fully on screen next to its cell, the list
+  scrolled so that cell isn't under the pinned column; the toast not covering the open editor.
+- The per-change checks in `CLAUDE.md` pass.
+
 **R1 is done when** it has checked, and written a FINDING line for each problem:
-- A lead added, edited, qualified, undone and qualified again, on the emulator, keeps its fields throughout.
+- A lead added from the row, filled in with Tab across its cells, qualified, undone and qualified again, on the emulator, keeps its fields throughout.
 - Two people adding the same name at the same time get two companies and both see the duplicate note afterwards.
 - Old unstamped companies, stored settings with a renamed or hidden field, chat-added companies and CSV export behave
   as the brief says.
 - Its own look at To approach at 1440px and 390px (signed in and out) finds nothing the L2 and L3 bullets missed.
-- The phase's own specs pass (`npx playwright test tests/smoke/companies-screen.spec.ts` and any spec L1 to L3
+- The phase's own specs pass (`npx playwright test tests/smoke/companies-screen.spec.ts` and any spec L1 to L4
   added), and the per-change checks pass.
 
 ## Owner steps after the run

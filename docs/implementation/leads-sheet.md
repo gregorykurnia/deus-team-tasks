@@ -49,6 +49,20 @@ Safeguards beyond that, each with the risk it closes:
   match in any group, using `matchingCompanies` from `lib/followupPlan.ts`). It warns, it doesn't block. Risk closed:
   several people typing into one list add the same company twice.
 
+**Typing on the main screen, like a sheet.** Every lead column is on the list itself, and nobody opens a company's
+panel to fill one in. Today a click on a cell opens its small quick editor beside it (guide 4.9), Enter saves and it
+closes, so filling a row means a click per cell. In To approach, two things make it work like a sheet:
+- **Tab saves and moves on:** Tab in a cell's quick editor saves it (only if it changed) and opens the next cell's
+  editor along the row, in the shown fields' current order (Shift+Tab: the previous one), skipping Qualified, Added by,
+  Added on and hidden fields. Tab past the last field or Shift+Tab before the first saves and closes; Esc closes
+  without saving, as now; either way focus goes back to the cell. A choice or date editor takes Tab the same way,
+  keeping its value. A failed save keeps the editor open with the text and doesn't move on. While editors chain
+  along a row, the list doesn't re-sort, so Tab stays on the same company; it re-sorts when that row's editing ends.
+  One toast shows at a time, for the latest save.
+- **Type to start:** with a text cell focused (Tab from the list), typing a printable character (letter, digit, "+",
+  "@") opens its editor holding just that character, replacing the old value as a sheet does. Keys with Ctrl, Cmd or
+  Alt, and keys in inputs (quick-add, search), don't. Phones keep the cards as they are: this is for keyboards.
+
 Left out, as follow-ups for the owner to pick: filters by Added by ("my leads"), a leads-per-person count, Lead source
 as fixed options instead of free text, "last edited by", a "Not a fit" tick (the row menu's Move already does it),
 moving a lead to a separate sidebar tab.
@@ -65,19 +79,26 @@ moving a lead to a separate sidebar tab.
   cell then shows "–". (Naming the chat user is a follow-up.)
 - **Added by and Added on are read only.** Their cells have no quick editor. They are fields of type `"addedBy"` and
   `"addedAt"` in `CompanyField`, so the existing Fields sheet (hide, rename), sort and export handle them; CSV export
-  writes the name and "2026-12-11 14:32". The Added by cell is focusable, with a native tooltip (`title`) and the
-  accessible name "Added by <name>"; on phone cards, where there's no hover, the name is written beside the avatar.
+  writes the name and "2026-12-11 14:32". The Added by cell is focusable and, on hover or focus, shows a small label
+  with the full name (a native `title` doesn't show on focus); its accessible name is "Added by <name>"; on phone cards, where there's no hover, the name is written beside the avatar.
 - **Other groups:** Added by, Added on and Contact details exist in Active, Active clients and partners, and No or not
   now too, hidden by default (Fields turns them on). Moving a company between groups keeps all three, as it keeps
   every field. Search and chat's `list_companies` don't read them (a follow-up).
 - **Security rules:** the clients project's rules aren't in this repo, but `teamPic`, `gbaTrials` and `parkedAt` were
   added to the same documents with no rules change, so new fields need none.
-- **Column order in To approach:** Company (pinned) · Qualified · Added by · Added on · Industry · Desired product · Contact person ·
-  Contact details · Lead source · PIC · Priority · Planned outreach · Type · Notes. Stored settings that
-  already exist get the new fields slotted in by the existing merge, each right after the nearest field before it in
-  this order that the stored list has (Added by and Added on at the start). Qualified
-  isn't a field: the list draws it in To approach only, so Fields can't hide or move it. Labels are changed only in the defaults: a team
-  that already renamed a field keeps its name (the merge keeps stored labels).
+- **Column order in To approach:** Company (pinned) · Qualified · Added by · Added on · Industry · Desired product ·
+  Contact person · Contact details · Lead source · PIC · Priority · Planned outreach · Type · Notes. The live stored
+  settings list To approach's fields in the old order (PIC, Planned outreach, Priority, Type, Industry, How we found
+  it, Notes), so slotting the new fields in wouldn't give this order. Instead, `readCompanySettings` puts To approach
+  into this order once: while the stored settings lack the marker `toApproachLayout: "leads-1"`, it returns To
+  approach in this order (own fields after Notes, each field's stored label and shown kept, Contact person and
+  Desired product shown, and "How we found it" shown as "Lead source" when its stored label is still exactly that),
+  and the next settings save stores the order with the marker. After that, the team's own
+  moves in Fields stick. No production script. Qualified isn't a field: the list draws it in To approach only, so Fields
+  can't hide or move it. Apart from "Lead source", labels change only in the defaults: a team that renamed a field keeps its name.
+- **Widths:** the typing columns come first so they're on screen: at 1440px, Company through Contact person shows
+  without scrolling sideways; at 1920px, Company through Lead source. A long value is cut off with an ellipsis and
+  shown whole in its editor.
 - **Default sort in To approach** is Added on, newest first, when the address names no sort. Companies with no
   `addedAt` come last, newest company id first (ids count up, so that's roughly newest first too).
 - **Qualified:** shown only in To approach, right after Company, header "Qualified", each row's tick labelled
