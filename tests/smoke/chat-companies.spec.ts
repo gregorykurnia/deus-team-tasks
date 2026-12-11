@@ -174,6 +174,8 @@ test("E1: confirmed chat saves appear in Prospects and a stale chat cannot overw
       // On a phone, scroll the rows above the fixed tab bar in the actual viewport.
       if (isMobile) await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       const firstPic = page.getByRole("article").getByRole("button", { name: `PIC: ${maya}. Change`, exact: true }).first();
+      // To approach is a leads sheet: PIC sits after the contact columns, reached with More columns.
+      if (slug === "to-approach" && !isMobile) await firstPic.scrollIntoViewIfNeeded();
       await expect(firstPic).toBeInViewport();
       expect(await firstPic.evaluate((el) => {
         const box = el.getBoundingClientRect();

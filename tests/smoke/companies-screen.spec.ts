@@ -1223,6 +1223,7 @@ test("L4 look: phone editors stay above navigation on the first and last lead", 
 });
 
 test("L4 look: shared quick editors still fit in the other company groups", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.setTimeout(120_000); // twelve editor screenshots on desktop
   await seedAll();
   const scenes = [
     { group: "active", company: "Borneo Retail", field: "Status", role: "menu", shot: "shared-active-status" },

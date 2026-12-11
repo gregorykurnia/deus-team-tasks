@@ -206,6 +206,11 @@ export default function CompanyList(props: CompanyListProps) {
     };
   }, [leads, fields]);
 
+  // Another group starts at its first column, not where the last group was scrolled sideways.
+  useEffect(() => {
+    scrollPort.current?.scrollTo({ left: 0 });
+  }, [group]);
+
   const arrivals = useArrivals("companies");
   const searchedKeys = new Set(searchedFields(group));
   const head = (label: string, key: string, column?: number) => {
