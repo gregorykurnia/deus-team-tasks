@@ -15,7 +15,7 @@ with Undo. Every column is filled in on the list itself: Tab saves a cell and op
 
 ## Before the run
 
-- [ ] Owner approves this plan, including the main choice: leads live in **To approach** (one list) rather than a
+- [x] Owner approves this plan (2026-12-11), including the main choice: leads live in **To approach** (one list) rather than a
   new separate tab with its own data. Every other open question has a default in the brief's **Settled defaults**.
 
 ## Run rules
