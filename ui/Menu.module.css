@@ -9,7 +9,7 @@
   position: fixed;
   z-index: var(--z-menu);
   min-width: 230px;
-  max-width: min(340px, calc(100vw - 24px));
+  max-width: min(340px, calc(100vw - 24px), var(--menu-inline-bound, 340px));
   max-height: min(440px, calc(100vh - 24px));
   padding: 6px;
   overflow-y: auto;

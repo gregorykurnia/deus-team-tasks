@@ -16,7 +16,18 @@ import { DateInput, NumberInput, TextArea, TextInput } from "@/ui/Inputs";
 import Menu, { MenuCheck, MenuChoice, MenuFoot, MenuHeading, MenuItem, MenuSeparator } from "@/ui/Menu";
 import Avatar from "@/ui/Avatar";
 import OptionChip from "@/ui/OptionChip";
+import type { MenuBounds } from "@/ui/placeMenu";
 import styles from "./Companies.module.css";
+
+function leadEditorBounds(anchor: HTMLElement): MenuBounds | undefined {
+  const list = anchor.closest("[data-lead-list]");
+  const header = list?.querySelector<HTMLElement>("[data-lead-table-head]");
+  const table = !!header?.getClientRects().length;
+  const target = table ? list : anchor.closest("article");
+  if (!target) return undefined;
+  const box = target.getBoundingClientRect();
+  return { left: box.left + 8, right: box.right - 8, top: table ? header!.getBoundingClientRect().bottom + 4 : undefined };
+}
 
 interface CellEditorProps {
   anchorRef: RefObject<HTMLElement | null>;
@@ -77,6 +88,8 @@ export default function CellEditor(props: CellEditorProps) {
       label={field.label}
       onTab={tab}
       avoidToasts={!!onStep}
+      placementBounds={onStep ? leadEditorBounds : undefined}
+      className={onStep ? styles.leadEditor : undefined}
       form={field.type !== "choice" && field.type !== "choices" && field.type !== "person"}
       initialFocus={text || date ? ["input", "textarea"] : undefined}
     >

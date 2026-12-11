@@ -22,6 +22,18 @@ const leadCell = (page: Page, company: string, field: string) => row(page, compa
 const leadEditor = (page: Page, field: string) => page.getByRole("dialog", { name: field, exact: true });
 const leadText = (page: Page, field: string) => leadEditor(page, field).getByRole("textbox", { name: field, exact: true });
 const editToast = (page: Page) => page.locator("[data-toast-stack]");
+const clientCreateCommit = /127\.0\.0\.1:8180\/v1\/projects\/deus-client-tracker\/databases\/[^/]+\/documents:commit(?:\?|$)/;
+
+function refuseCompanyCommit(page: Page, message: string) {
+  return page.route(clientCreateCommit, (route) => route.fulfill({
+    status: 403,
+    headers: {
+      "Access-Control-Allow-Origin": new URL(page.url()).origin,
+      "Access-Control-Allow-Credentials": "true",
+    },
+    json: { error: { code: 403, status: "PERMISSION_DENIED", message } },
+  }));
+}
 
 async function seedAll() {
   await seedCompanies([
@@ -307,7 +319,7 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
 
   const scrollRight = page.getByRole("button", { name: "Scroll columns right" });
   const scrollLeft = page.getByRole("button", { name: "Scroll columns left" });
-  await expect(wrap).toHaveCSS("mask-image", /linear-gradient/);
+  await expect(wrap).toHaveCSS("mask-image", "none");
   const company = first.getByRole("link", { name: LONG_COMPANY }).locator("../../..");
   const nameBeforeScroll = (await company.boundingBox())!;
   const tickBeforeScroll = (await tick(page, LONG_COMPANY).boundingBox())!;
@@ -410,17 +422,12 @@ test("L2: click and Space qualify a lead, Undo restores its fields, and offline 
   await expect(move).toBeEnabled();
 
   // A rejected transaction leaves the lead in place and can be retried with the same tick.
-  const commit = /127\.0\.0\.1:8180\/v1\/projects\/[^?]+\/documents:commit(?:\?|$)/;
-  await page.route(commit, (route) => route.fulfill({
-    status: 403,
-    headers: { "Access-Control-Allow-Origin": "*" },
-    json: { error: { code: 403, status: "PERMISSION_DENIED", message: "Qualification refused for this test" } },
-  }));
+  await refuseCompanyCommit(page, "Qualification refused for this test");
   await move.click();
   await expect(page.getByText("The company couldn’t be moved to Active. Try again.")).toBeVisible();
   await expect(move).toBeEnabled();
   await expect.poll(saved).toMatchObject({ _raw: true, status: "", date });
-  await page.unroute(commit);
+  await page.unroute(clientCreateCommit);
 
   await seedCompanies([
     company(5, { company: "Existing client", status: "Client / Partner Done Deal" }),
@@ -469,7 +476,6 @@ const leadForm = (page: Page) => page.getByRole("form", { name: "Quick add lead"
 const leadSignIn = (page: Page) => page.getByRole("link", { name: "Sign in to add leads", exact: true });
 const leadCompany = (page: Page) => leadForm(page).getByRole("textbox", { name: "Company", exact: true });
 const addedLeads = async () => (await stored("clients", "pipeline")).filter((item) => item.addedBy === TEST_LEAD_PERSON && item.teamPic === TEST_LEAD_PERSON);
-const clientCreateCommit = /127\.0\.0\.1:8180\/v1\/projects\/deus-client-tracker\/databases\/[^/]+\/documents:commit(?:\?|$)/;
 
 async function signInForLeads(page: Page, next = LEADS_URL) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" }));
@@ -727,11 +733,7 @@ test("L3: a refused write retains the draft for Retry and offline disables it", 
   const longName = "PT " + "Rimba".repeat(40);
   await name.fill(longName);
   await contact.fill(CONTACT_DETAILS);
-  await page.route(clientCreateCommit, (route) => route.fulfill({
-    status: 403,
-    headers: { "Access-Control-Allow-Origin": "*" },
-    json: { error: { code: 403, status: "PERMISSION_DENIED", message: "Lead creation refused for this test" } },
-  }));
+  await refuseCompanyCommit(page, "Lead creation refused for this test");
   await contact.press("Enter");
   const retry = page.getByRole("button", { name: "Try again", exact: true });
   await expect(retry).toBeVisible();
@@ -1054,9 +1056,11 @@ const sheetShot = (page: Page, name: string) => page.screenshot({
 async function checkSheetEditor(page: Page, editor: Locator, anchor: Locator, company: string, table: boolean) {
   await expect(editor).toBeInViewport({ ratio: 1 });
   await expect(anchor).toBeInViewport({ ratio: 1 });
+  await expect(anchor).toHaveAttribute("aria-expanded", "true");
   if (table) {
     const pin = (await tick(page, company).locator("..").boundingBox())!;
     expect((await anchor.boundingBox())!.x).toBeGreaterThanOrEqual(pin.x + pin.width);
+    await expect(anchor).toHaveCSS("opacity", "1");
   }
   await expect.poll(async () => {
     const pop = (await editor.boundingBox())!;
@@ -1066,8 +1070,23 @@ async function checkSheetEditor(page: Page, editor: Locator, anchor: Locator, co
       a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1;
     const nav = page.getByRole("navigation", { name: "Main navigation" });
     const bar = page.viewportSize()!.width <= 900 ? await nav.boundingBox() : null;
-    return separated(pop, cell) && (!stack.height || (separated(pop, stack) && separated(cell, stack))) && (!bar || separated(pop, bar));
+    const boundary = (await (table ? panel(page, "To approach") : row(page, company)).boundingBox())!;
+    const headings = table ? await page.locator("[data-lead-table-head]").boundingBox() : null;
+    return separated(pop, cell) && (!stack.height || (separated(pop, stack) && separated(cell, stack))) && (!bar || separated(pop, bar)) &&
+      pop.x >= boundary.x && pop.x + pop.width <= boundary.x + boundary.width && (!headings || pop.y >= headings.y + headings.height);
   }).toBe(true);
+}
+
+async function checkLeadScrollEdges(page: Page) {
+  await expect.poll(() => page.locator("[data-lead-table-head]").evaluate((header) => {
+    const port = header.closest("[data-lead-columns]")!.getBoundingClientRect();
+    const pin = [...header.children].find((child) => child.textContent === "Qualified")!.getBoundingClientRect();
+    return [...header.querySelectorAll("[data-lead-column]")].every((field) => {
+      const box = field.getBoundingClientRect();
+      const whollyVisible = box.left >= pin.right - 1 && box.right <= port.right + 1;
+      return getComputedStyle(field).opacity === (whollyVisible ? "1" : "0");
+    });
+  })).toBe(true);
 }
 
 async function checkLastCardAboveBars(page: Page) {
@@ -1089,11 +1108,14 @@ test("L4 look: Tab reveals the right-hand editor and Shift+Tab brings back the f
     await page.setViewportSize({ width, height: 900 });
     const company = LONG_COMPANY;
     if (width === 1440) {
+      await leadCell(page, company, "Notes").focus();
       await leadCell(page, company, "Notes").click();
       await expect(leadText(page, "Notes")).toBeFocused();
+      await checkSheetEditor(page, leadEditor(page, "Notes"), leadCell(page, company, "Notes"), company, true);
       await sheetShot(page, "pointer-baseline-1440");
       await page.keyboard.press("Escape");
     }
+    await leadCell(page, company, "Planned outreach").focus();
     await leadCell(page, company, "Planned outreach").click();
     await leadEditor(page, "Planned outreach").getByLabel("Planned outreach").fill(`2027-06-${String(Math.floor(width / 80)).padStart(2, "0")}`);
     await page.keyboard.press("Tab");
@@ -1103,6 +1125,7 @@ test("L4 look: Tab reveals the right-hand editor and Shift+Tab brings back the f
     await expect(editToast(page)).toHaveText("Planned outreach updatedUndo");
     if (width === 800) await checkLastCardAboveBars(page);
     await checkSheetEditor(page, leadEditor(page, "Notes"), leadCell(page, company, "Notes"), company, true);
+    await checkLeadScrollEdges(page);
     await page.mouse.move(0, 0);
     await sheetShot(page, `tab-right-${width}`);
     await page.keyboard.press("Shift+Tab");
@@ -1115,6 +1138,7 @@ test("L4 look: Tab reveals the right-hand editor and Shift+Tab brings back the f
     }
     if (width === 800) await checkLastCardAboveBars(page);
     await checkSheetEditor(page, leadEditor(page, "Industry"), leadCell(page, company, "Industry"), company, true);
+    await checkLeadScrollEdges(page);
     await sheetShot(page, `shift-first-${width}`);
     await page.keyboard.press("Escape");
   }
@@ -1134,6 +1158,9 @@ test("L4 look: phone editors stay above navigation on the first and last lead", 
   await leadText(page, "Industry").fill("Telecom infrastructure");
   await page.keyboard.press("Tab");
   await expect(leadText(page, "Desired product")).toBeFocused();
+  await expect(leadText(page, "Desired product")).toHaveCSS("word-spacing", /^(?:[1-9]\d*)(?:\.\d+)?px$/);
+  await expect(editToast(page)).toHaveCSS("word-spacing", /^(?:[1-9]\d*)(?:\.\d+)?px$/);
+  await expect(leadCell(page, first, "Industry")).toHaveAttribute("aria-expanded", "false");
   await checkSheetEditor(page, leadEditor(page, "Desired product"), leadCell(page, first, "Desired product"), first, false);
   await sheetShot(page, "phone-first-390");
   await page.keyboard.press("Escape");
@@ -1148,4 +1175,27 @@ test("L4 look: phone editors stay above navigation on the first and last lead", 
   await checkLastCardAboveBars(page);
   await checkSheetEditor(page, leadEditor(page, "Desired product"), anchor, last, false);
   await sheetShot(page, "phone-last-390");
+});
+
+test("L4 look: shared quick editors still fit in the other company groups", { tag: "@phone" }, async ({ page, isMobile }) => {
+  await seedAll();
+  const scenes = [
+    { group: "active", company: "Borneo Retail", field: "Status", role: "menu", shot: "shared-active-status" },
+    { group: "deal-done", company: "Halcyon Logistics", field: "Last action", role: "dialog", shot: "shared-clients-date" },
+    { group: "no-or-not-now", company: "Delta Works", field: "Reason", role: "dialog", shot: "shared-on-hold-reason" },
+  ] as const;
+  for (const width of isMobile ? [390] : [1920, 1440, 1024, 800]) {
+    await page.setViewportSize({ width, height: isMobile ? 844 : 900 });
+    for (const { group, company, field, role, shot } of scenes) {
+      await page.goto(`/companies?group=${group}`);
+      const cell = leadCell(page, company, field);
+      await cell.click();
+      const editor = page.getByRole(role, { name: field, exact: true });
+      await expect(editor).toBeInViewport({ ratio: 1 });
+      await expect(cell).not.toHaveAttribute("aria-expanded");
+      await expect(editor).not.toHaveCSS("word-spacing", /^(?:[1-9]\d*)(?:\.\d+)?px$/);
+      await page.mouse.move(0, 0);
+      await sheetShot(page, `${shot}-${width}`);
+    }
+  }
 });

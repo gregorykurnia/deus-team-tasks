@@ -22,15 +22,19 @@ export interface Placement {
 const GAP = 8; // between the button and the menu
 const EDGE = 12; // the window's margin
 
-export function placeMenu(anchor: Box, menu: Size, viewport: Size, options: { alignRight?: boolean; bottomObstacle?: Box } = {}): Placement {
+export type MenuBounds = Pick<Box, "left" | "right"> & { top?: number };
+
+export function placeMenu(anchor: Box, menu: Size, viewport: Size, options: { alignRight?: boolean; bottomObstacle?: Box; bounds?: MenuBounds } = {}): Placement {
   let left = options.alignRight ? anchor.right - menu.width : anchor.left;
-  left = Math.max(EDGE, Math.min(left, viewport.width - menu.width - EDGE));
+  const leftEdge = Math.max(EDGE, options.bounds?.left ?? EDGE);
+  const rightEdge = Math.min(viewport.width - EDGE, options.bounds?.right ?? viewport.width);
+  left = Math.max(leftEdge, Math.min(left, rightEdge - menu.width));
 
   const obstacle = options.bottomObstacle;
   const floor = obstacle && left < obstacle.right && left + menu.width > obstacle.left ? obstacle.top - GAP : viewport.height - EDGE;
   const aboveEnd = Math.min(anchor.top - GAP, floor);
   const below = Math.max(0, floor - (anchor.bottom + GAP));
-  const above = Math.max(0, aboveEnd - EDGE);
+  const above = Math.max(0, aboveEnd - Math.max(EDGE, options.bounds?.top ?? EDGE));
   const downwards = menu.height <= below || (menu.height > above && below >= above);
   if (downwards) return { left, top: anchor.bottom + GAP, maxHeight: below };
   return { left, top: aboveEnd - Math.min(menu.height, above), maxHeight: above };

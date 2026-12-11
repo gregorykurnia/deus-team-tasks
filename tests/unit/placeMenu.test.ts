@@ -51,6 +51,15 @@ describe("placeMenu", () => {
     expect(besideToast.top).toBe(479);
   });
 
+  it("keeps a list editor within its panel and below the table headings", () => {
+    const anchor = button(750, 478);
+    const bounds = { left: 280, right: 910, top: 465 };
+    const placed = placeMenu(anchor, menu, viewport, { bounds });
+    expect(placed.left + menu.width).toBe(bounds.right);
+    expect(placed.top).toBe(anchor.bottom + 8);
+    expect(placed.maxHeight).toBe(700 - 12 - placed.top);
+  });
+
   it("stays 12px inside on both sides when the menu is wider than the window", () => {
     expect(placeMenu(button(100, 100), { width: 400, height: 200 }, { width: 390, height: 844 }).left).toBe(12);
   });

@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import Button from "./Button";
 import Icon, { type IconName } from "./Icon";
 import type { OptionTone } from "./OptionChip";
-import { inView, placeMenu } from "./placeMenu";
+import { inView, placeMenu, type MenuBounds } from "./placeMenu";
 import { useIsClient } from "./useIsClient";
 import { hasLayer } from "./overlayStack";
 import { useOverlay } from "./useOverlay";
@@ -24,6 +24,8 @@ interface MenuProps {
   initialFocus?: string[]; // selectors for what gets focus, in place of the chosen item, the first item or the field
   onTab?: (step: -1 | 1) => void;
   avoidToasts?: boolean;
+  placementBounds?: (anchor: HTMLElement) => MenuBounds | undefined;
+  className?: string;
   children: ReactNode;
 }
 
@@ -43,7 +45,7 @@ export default function Menu(props: MenuProps) {
 
 const ITEMS = '[role^="menuitem"]:not(:disabled)';
 
-function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, onTab, avoidToasts, children }: MenuProps) {
+function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, onTab, avoidToasts, placementBounds, className, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   // A menu opened from inside a dialog (an option's colour) sits above it; decided once, as it opens.
   const [overDialog] = useState(() => hasLayer("dialog"));
@@ -59,7 +61,7 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
   useLayoutEffect(() => {
     const el = panel.current!;
     const toasts = avoidToasts ? document.querySelector("[data-toast-stack]") : null;
-    function place() {
+    function place(reveal = false) {
       const anchor = anchorRef.current;
       if (!anchor) return;
       let box = anchor.getBoundingClientRect();
@@ -74,30 +76,41 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
         window.scrollBy({ top: box.bottom - toastBox.top + 8, behavior: "instant" });
         box = anchor.getBoundingClientRect();
       }
-      const { left, top, maxHeight } = placeMenu(box, { width: el.offsetWidth, height: el.offsetHeight }, viewport, {
+      const bounds = placementBounds?.(anchor);
+      if (bounds) el.style.setProperty("--menu-inline-bound", `${bounds.right - bounds.left}px`);
+      const menu = { width: el.offsetWidth, height: el.offsetHeight };
+      const options = {
         alignRight,
         bottomObstacle: toastBox?.height ? toastBox : undefined,
-      });
+        bounds,
+      };
+      let placement = placeMenu(box, menu, viewport, options);
+      if (reveal && bounds?.top && placement.top >= box.bottom && placement.maxHeight < menu.height) {
+        window.scrollBy({ top: menu.height - placement.maxHeight, behavior: "instant" });
+        placement = placeMenu(anchor.getBoundingClientRect(), menu, viewport, { ...options, bounds: placementBounds?.(anchor) });
+      }
+      const { left, top, maxHeight } = placement;
       el.style.left = `${left}px`;
       el.style.top = `${top}px`;
       el.style.maxHeight = `min(440px, ${maxHeight}px)`;
       el.style.visibility = "visible";
     }
-    place();
-    const observer = toasts ? new ResizeObserver(place) : undefined;
+    place(true);
+    const observer = toasts ? new ResizeObserver(() => place()) : undefined;
     if (toasts) observer?.observe(toasts);
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return; // the menu's own list scrolling
       place();
     };
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", place);
+    const resize = () => place(true);
+    window.addEventListener("resize", resize);
     return () => {
       observer?.disconnect();
       window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", resize);
     };
-  }, [anchorRef, alignRight, avoidToasts]);
+  }, [anchorRef, alignRight, avoidToasts, placementBounds]);
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Tab") {
@@ -130,7 +143,7 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
       {/* Portals sit outside main. Keep the menu role and give its content a
           named landmark; quick-editor dialogs already provide their own scope. */}
       <div role={form ? undefined : "region"} aria-label={form ? undefined : `${label} menu`}>
-        <div ref={panel} className={[styles.menu, form && styles.form, overDialog && styles.overDialog].filter(Boolean).join(" ")} role={form ? "dialog" : "menu"} aria-label={label} tabIndex={onTab ? -1 : undefined} onKeyDown={onKeyDown} style={{ visibility: "hidden" }}>
+        <div ref={panel} className={[styles.menu, form && styles.form, overDialog && styles.overDialog, className].filter(Boolean).join(" ")} role={form ? "dialog" : "menu"} aria-label={label} tabIndex={onTab ? -1 : undefined} onKeyDown={onKeyDown} style={{ visibility: "hidden" }}>
           {children}
         </div>
       </div>

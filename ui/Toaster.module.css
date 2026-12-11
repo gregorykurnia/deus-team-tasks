@@ -13,6 +13,10 @@
   pointer-events: none;
 }
 
+:global(body:has([data-lead-list])) .toasts {
+  word-spacing: .12em;
+}
+
 /* A form can keep its own messages and actions clear of background toasts. */
 :global(body:has([data-toasts-behind-sheet])) .toasts {
   z-index: var(--z-tabbar);

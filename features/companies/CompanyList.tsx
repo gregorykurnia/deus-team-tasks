@@ -48,6 +48,7 @@ interface CompanyListProps {
   recordHref: (id: number) => string; // opens the company record over the list
   onEdit: (anchor: HTMLElement, company: PipelineEntry, field: CompanyField) => void;
   onEditLead: (anchor: HTMLElement, company: PipelineEntry, field: CompanyField, initialText?: string) => void;
+  openCell?: { id: number; key: string };
   onRowMenu: (anchor: HTMLElement, company: PipelineEntry) => void;
   onQualify: (company: PipelineEntry) => void;
   canQualify: boolean;
@@ -68,10 +69,18 @@ export function revealLeadCell(cell: HTMLElement) {
   const pinned = cell.parentElement?.querySelector(`.${styles.qualified}`);
   if (!port || !pinned || getComputedStyle(pinned).position !== "sticky") return;
   const { left, right } = cell.getBoundingClientRect();
-  const visibleLeft = pinned.getBoundingClientRect().right + 12; // the pinned column's fading edge
-  const visibleRight = port.getBoundingClientRect().right - 36; // the scrollport's fading edge
+  const visibleLeft = pinned.getBoundingClientRect().right + 1;
+  const visibleRight = port.getBoundingClientRect().right - 1;
   if (left < visibleLeft) port.scrollLeft += left - visibleLeft;
   else if (right > visibleRight) port.scrollLeft += Math.min(right - visibleRight, left - visibleLeft);
+}
+
+function columnStyle(index: number | undefined) {
+  if (index === undefined) return undefined;
+  return {
+    "--lead-cell-opacity": `var(--lead-column-${index}-opacity, 1)`,
+    "--lead-cell-pointer": `var(--lead-column-${index}-pointer, auto)`,
+  } as CSSProperties;
 }
 
 // coldIcon: a last action that has gone cold carries the snowflake (the record shows it; the list keeps just the words).
@@ -136,9 +145,9 @@ export function CellValue({ cell, query, searched, coldIcon }: { cell: Cell; que
 // On phones these say what they are on their own, so they drop their label; Priority and Last action keep theirs (guide 5.13).
 const BARE_ON_PHONE = new Set(["status", "answer", "target", "reach", "type"]);
 
-function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
+function ReadOnlyCell({ field, cell, column }: { field: CompanyField; cell: Cell; column?: number }) {
   return (
-    <div className={`${styles.cell} ${styles.readOnlyCell}`} data-readonly>
+    <div className={`${styles.cell} ${styles.readOnlyCell}`} data-readonly data-lead-column={column} style={columnStyle(column)}>
       <span className={styles.lbl}>{field.label}</span>
       {cell.kind === "empty" ? (
         <span className={styles.none}>–</span>
@@ -155,7 +164,7 @@ function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
 }
 
 export default function CompanyList(props: CompanyListProps) {
-  const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onEditLead, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
+  const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onEditLead, openCell, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
   const leads = group === "toApproach";
   const industryColumn = leads && fields.some((field) => field.key === "industry");
   const grid = gridOf(fields, comesBack, leads);
@@ -171,6 +180,20 @@ export default function CompanyList(props: CompanyListProps) {
       const left = port.scrollLeft > 1;
       const right = port.scrollWidth - port.clientWidth - port.scrollLeft > 1;
       setEdges((previous) => previous.left === left && previous.right === right ? previous : { left, right });
+      if (!leads) return;
+      const header = content.querySelector("[data-lead-table-head]");
+      const pin = header?.querySelector(`.${styles.qualified}`);
+      if (!header?.getClientRects().length || !pin) return;
+      const first = pin.getBoundingClientRect().right;
+      const last = port.getBoundingClientRect().right;
+      const columns = [...header.querySelectorAll<HTMLElement>("[data-lead-column]")].map((column) => {
+        const rect = column.getBoundingClientRect();
+        return { index: column.dataset.leadColumn, visible: rect.left >= first - 1 && rect.right <= last + 1 };
+      });
+      for (const { index, visible } of columns) {
+        content.style.setProperty(`--lead-column-${index}-opacity`, visible ? "1" : "0");
+        content.style.setProperty(`--lead-column-${index}-pointer`, visible ? "auto" : "none");
+      }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(port);
@@ -181,14 +204,14 @@ export default function CompanyList(props: CompanyListProps) {
       observer.disconnect();
       port.removeEventListener("scroll", measure);
     };
-  }, []);
+  }, [leads, fields]);
 
   const arrivals = useArrivals("companies");
   const searchedKeys = new Set(searchedFields(group));
-  const head = (label: string, key: string) => {
+  const head = (label: string, key: string, column?: number) => {
     const on = sort.key === key;
     return (
-      <button key={key} type="button" className={styles.sortHead} aria-current={on || undefined} onClick={() => onSort(key)}>
+      <button key={key} type="button" className={styles.sortHead} aria-current={on || undefined} data-lead-column={column} style={columnStyle(column)} onClick={() => onSort(key)}>
         {label}
         {on && (
           <>
@@ -215,19 +238,23 @@ export default function CompanyList(props: CompanyListProps) {
           </div>
         )}
       </div>
-      <div className={styles.wrap} ref={scrollPort} data-more-left={edges.left || undefined} data-more-right={edges.right || undefined}>
+      <div className={styles.wrap} ref={scrollPort} data-more-left={edges.left || undefined} data-more-right={edges.right || undefined}
+        data-lead-columns={leads || undefined} onFocus={leads && !openCell ? (event) => {
+          const column = event.target.closest<HTMLElement>("[data-lead-column]");
+          if (column && getComputedStyle(column).opacity === "0") revealLeadCell(column);
+        } : undefined}>
         <div ref={table} className={`${styles.table}${leads ? ` ${styles.leads}` : ""}`} style={{
           "--cols": grid.columns,
           "--minw": `${grid.minWidth}px`,
           "--lead-company-width": leads ? `${LEAD_COLUMN_WIDTHS.company}px` : undefined,
         } as CSSProperties}>
-          <div className={styles.head}>
+          <div className={styles.head} data-lead-table-head={leads || undefined}>
             <div className={styles.name}>
               {selecting && <SelectBox checked={selecting.head} label="Select every company shown" onClick={selecting.onHead} />}
               {head("Company", "company")}
             </div>
             {leads && <span className={styles.qualified}>Qualified</span>}
-            {fields.map((f) => head(f.label, f.key))}
+            {fields.map((f, index) => head(f.label, f.key, leads ? index : undefined))}
             {comesBack && head(COMES_BACK_LABEL, COMES_BACK)}
             <span />
           </div>
@@ -291,9 +318,10 @@ export default function CompanyList(props: CompanyListProps) {
                       <span className={styles.lbl} aria-hidden="true">Qualified</span>
                     </div>
                   )}
-                  {fields.map((f) => {
+                  {fields.map((f, index) => {
                     const cell = cellOf(c, f, group, settings, today);
-                    if (isReadOnlyCompanyField(f.type)) return <ReadOnlyCell key={f.key} field={f} cell={cell} />;
+                    const column = leads ? index : undefined;
+                    if (isReadOnlyCompanyField(f.type)) return <ReadOnlyCell key={f.key} field={f} cell={cell} column={column} />;
                     const labelledLeadDetail = leads && (f.key === "reach" || f.key === "type");
                     const classes = [styles.cell, (f.type === "long" || labelledLeadDetail) && styles.long, cell.kind === "empty" && styles.emptyCell, !labelledLeadDetail && BARE_ON_PHONE.has(f.key) && styles.bare];
                     return (
@@ -302,6 +330,9 @@ export default function CompanyList(props: CompanyListProps) {
                         type="button"
                         className={classes.filter(Boolean).join(" ")}
                         aria-label={`${f.label}: ${cellWords(cell)}. Change`}
+                        aria-expanded={leads ? openCell?.id === c.id && openCell.key === f.key : undefined}
+                        data-lead-column={column}
+                        style={columnStyle(column)}
                         data-sheet-field={leads ? f.key : undefined}
                         onClick={(e) => (leads ? onEditLead : onEdit)(e.currentTarget, c, f)}
                         onKeyDown={leads && (f.type === "text" || f.type === "long") ? (e) => {

@@ -538,6 +538,7 @@ export default function CompaniesScreen() {
         recordHref={(id) => over(pathname, search, `company=${id}`)}
         onEdit={edit}
         onEditLead={editLead}
+        openCell={editing?.sheet ? { id: editing.company.id, key: editing.field.key } : undefined}
         onRowMenu={openRowMenu}
         onQualify={(c) => void actions.qualify(c, today)}
         canQualify={online}
@@ -584,7 +585,7 @@ export default function CompaniesScreen() {
           />
         </div>
       )}
-      <section className={styles.panel} aria-label={look.label} data-lead-editing={editing?.sheet ? true : undefined}>
+      <section className={styles.panel} aria-label={look.label} data-lead-list={state.group === "toApproach" || undefined} data-lead-editing={editing?.sheet ? true : undefined}>
         {settingsError && !failed && (
           // The settings failed to load (provisional until the studio answers N5).
           <div className={styles.panelNote}>
