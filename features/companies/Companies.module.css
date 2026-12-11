@@ -29,9 +29,10 @@
 .tile {
   position: relative;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-items: start;
   gap: 2px;
   min-width: 0;
   padding: 16px 18px;
@@ -266,6 +267,46 @@
   color: var(--ink-2);
 }
 
+.listTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.columnNav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  font-weight: var(--w-semibold);
+}
+
+.columnNav span {
+  margin-right: 4px;
+}
+
+.columnNav button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.columnNav button[aria-disabled="true"] {
+  opacity: .45;
+  cursor: default;
+}
+
+.columnNav button:not([aria-disabled="true"]):hover {
+  color: var(--blue-ink);
+  background: var(--fill);
+}
+
 .linkButton {
   margin-left: 10px;
   color: var(--blue-ink);
@@ -427,8 +468,27 @@
 }
 
 @media (min-width: 761px) {
+  /* Put the row's left gutter outside the scrollport so the pinned cells start at their resting position. */
+  .wrap {
+    margin-left: 6px;
+  }
+
+  .head,
+  .row {
+    margin-left: 0;
+  }
+
+  .wrap[data-more-right] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+  }
+
   .leads .title {
     display: block;
+  }
+
+  .leads .nameLink {
+    display: block;
+    overflow: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -451,8 +511,21 @@
   }
 
   .head .qualified,
-  .leads .head .name {
+  .wrap[data-more-left] .head .name {
     background: linear-gradient(var(--surface-sheet), var(--surface-sheet)), var(--surface);
+  }
+
+  /* The last pinned cell covers the seam where the other columns pass underneath it. */
+  .wrap[data-more-left] :is(.name, .qualified)::after {
+    position: absolute;
+    inset: 0 -12px 0 100%;
+    background: linear-gradient(to right, var(--surface) 2px, transparent);
+    pointer-events: none;
+    content: "";
+  }
+
+  .wrap[data-more-left] .leads .name::after {
+    content: none;
   }
 }
 
@@ -765,6 +838,10 @@
   }
 
   .head {
+    display: none;
+  }
+
+  .columnNav {
     display: none;
   }
 

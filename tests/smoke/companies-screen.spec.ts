@@ -222,9 +222,28 @@ async function seedLeads(page: Page) {
 const leadShot = (page: Page, name: string) => page.screenshot({
   path: `test-results/L2/${name}.png`,
   animations: "disabled",
-  style: "nextjs-portal { display: none; }",
 });
 const tick = (page: Page, company: string) => row(page, company).getByRole("button", { name: `Move ${company} to Active` });
+
+test("L2: the other company groups keep tile counts aligned at every width", { tag: "@phone" }, async ({ page, isMobile }) => {
+  await seedAll();
+  await page.goto("/companies");
+  const groups = [["Active", "active"], ["Active clients and partners", "clients-and-partners"], ["No or not now", "no-or-not-now"]] as const;
+  const counts = page.getByRole("group", { name: "Groups of companies" }).locator("button b");
+  for (const [name, file] of groups) {
+    await tile(page, name).click();
+    await expect(panel(page, name).getByRole("article").first()).toBeVisible();
+    for (const width of isMobile ? [390] : [1920, 1440, 1024]) {
+      await page.setViewportSize({ width, height: isMobile ? 844 : 900 });
+      const y = await counts.evaluateAll((nodes) => nodes.map((count) => count.getBoundingClientRect().top));
+      expect(y[0]).toBeCloseTo(y[1], 0);
+      expect(y[2]).toBeCloseTo(y[3], 0);
+      if (!isMobile) expect(y[0]).toBeCloseTo(y[2], 0);
+      await page.mouse.move(1, 1);
+      await leadShot(page, `shared-${file}-${width}`);
+    }
+  }
+});
 
 test("L2: the linked leads list sorts by Jakarta Added on and keeps the first columns in view", async ({ page }) => {
   const { today, oldStamp } = await seedLeads(page);
@@ -246,6 +265,8 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
   const date = first.getByText(`${currentDay}, 14:32`, { exact: true });
   await date.hover();
   await expect(date).toHaveAttribute("title", `${shortDate(today, "")}, 14:32 (Jakarta time)`);
+  await page.mouse.move(1, 1);
+  await leadShot(page, "overview-1440");
 
   const companyHead = page.getByRole("button", { name: "Company", exact: true });
   const wrap = companyHead.locator("../../../..");
@@ -275,21 +296,35 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
     await leadShot(page, `leads-${width}`);
   }
   const clipped = (el: Element) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis";
-  expect(await first.getByRole("link", { name: LONG_COMPANY }).locator("..").evaluate(clipped)).toBe(true);
+  expect(await first.getByRole("link", { name: LONG_COMPANY }).evaluate(clipped)).toBe(true);
   expect(await first.getByText(CONTACT_DETAILS, { exact: true }).evaluate(clipped)).toBe(true);
 
-  // Scroll to the last column with the browser's scrollport, and check that the pinned cells still have separate bounds.
-  await wrap.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  const scrollRight = page.getByRole("button", { name: "Scroll columns right" });
+  const scrollLeft = page.getByRole("button", { name: "Scroll columns left" });
+  const company = first.getByRole("link", { name: LONG_COMPANY }).locator("../../..");
+  const nameBeforeScroll = (await company.boundingBox())!;
+  const tickBeforeScroll = (await tick(page, LONG_COMPANY).boundingBox())!;
+  await expect(scrollLeft).toBeDisabled();
+  await scrollRight.click();
+  await expect(scrollLeft).toBeEnabled();
   await expect.poll(() => wrap.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+
+  // At the last column, both pinned cells keep their original positions.
+  await wrap.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect(scrollRight).toBeDisabled();
   const edge = (await wrap.boundingBox())!;
-  const pinnedName = (await first.getByRole("link", { name: LONG_COMPANY }).locator("../../..").boundingBox())!;
+  const pinnedName = (await company.boundingBox())!;
   const pinnedTick = (await tick(page, LONG_COMPANY).boundingBox())!;
+  expect(pinnedName.x).toBeCloseTo(nameBeforeScroll.x, 0);
+  expect(pinnedTick.x).toBeCloseTo(tickBeforeScroll.x, 0);
   expect(pinnedTick.x).toBeGreaterThanOrEqual(pinnedName.x + pinnedName.width);
   const menu = (await row(page, "Legacy Holdings").getByRole("button", { name: "More for Legacy Holdings" }).boundingBox())!;
   expect(pinnedTick.x + pinnedTick.width).toBeLessThan(menu.x);
   expect(menu.x + menu.width).toBeLessThanOrEqual(edge.x + edge.width);
   await leadShot(page, "leads-scroll-end-1024");
 
+  await scrollLeft.click();
+  await expect(scrollRight).toBeEnabled();
   await wrap.evaluate((el) => { el.scrollLeft = 0; });
   await page.getByRole("button", { name: /Added on\s*, sorted descending/ }).click();
   await expect.poll(() => names(page)).toEqual(["Citra Mart", "Borneo Retail", LONG_COMPANY, "Legacy Holdings"]);
@@ -308,6 +343,9 @@ test("L2: phone lead cards show complete names, a qualification tick and the las
   await expect(first.getByRole("img", { name: `Added by ${LONG_NAME}` }).getByText(LONG_NAME)).toBeVisible();
   await expect(first.getByText(`${shortDate(today, today)}, 14:32`)).toBeVisible();
   await expect(tick(page, LONG_COMPANY)).toBeInViewport();
+  await expect(first.getByText("Planned outreach", { exact: true })).toBeVisible();
+  await expect(first.getByText("Type", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Scroll company columns" })).toBeHidden();
   const bounds = (await first.boundingBox())!;
   const title = first.getByRole("link", { name: LONG_COMPANY });
   expect((await title.boundingBox())!.height).toBeGreaterThan(24);
@@ -345,11 +383,15 @@ test("L2: a Fields move keeps its place on the linked list after reload", async 
   const on = (await page.getByRole("button", { name: /Added on\s*, sorted descending/ }).boundingBox())!;
   const by = (await page.getByRole("button", { name: "Added by", exact: true }).boundingBox())!;
   expect(on.x).toBeLessThan(by.x);
-  await row(page, LONG_COMPANY).getByRole("link", { name: LONG_COMPANY }).click();
+  const link = page.locator("a[data-row-link]").filter({ hasText: LONG_COMPANY });
+  const titlePosition = () => link.evaluate((el) => ({ x: el.getBoundingClientRect().left, scroll: el.scrollLeft + el.parentElement!.scrollLeft }));
+  const before = await titlePosition();
+  await link.click();
   const record = page.getByRole("dialog", { name: LONG_COMPANY });
   await expect(record.getByText(LONG_NAME, { exact: true })).toBeVisible();
   await expect(record.getByRole("button", { name: /Added (by|on).*Change/ })).toHaveCount(0);
   await record.getByText(LONG_NAME, { exact: true }).scrollIntoViewIfNeeded();
+  expect(await titlePosition()).toEqual(before);
   await leadShot(page, "record-1440");
 });
 

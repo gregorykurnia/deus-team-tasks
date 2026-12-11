@@ -441,50 +441,50 @@ export default function CompaniesScreen() {
     );
   } else {
     body = (
-      <>
-        <p className={styles.result} role="status">
-          {filtered ? (
-            <>
-              <b>{listing.sorted.length.toLocaleString("en-GB")}</b> of {countNoun(state.group, listing.scoped.length, state.parked)} match
-              <button type="button" className={styles.linkButton} onClick={() => update(clearedFilters)}>
-                Clear filters
-              </button>
-            </>
-          ) : (
-            <b>{countNoun(state.group, listing.sorted.length, state.parked)}</b>
-          )}
-        </p>
-        <CompanyList
-          companies={shownRows}
-          hidden={hidden}
-          pageSize={PAGE_SIZE}
-          group={state.group}
-          fields={shown}
-          settings={settings}
-          query={state.q.trim()}
-          today={today}
-          sort={sort}
-          onSort={(key) => update((now) => sortedByHead(now, fields, key))}
-          onMore={() => setExtra({ key: viewKey, rows: (extra.key === viewKey ? extra.rows : 0) + PAGE_SIZE })}
-          recordHref={(id) => over(pathname, search, `company=${id}`)}
-          onEdit={edit}
-          onRowMenu={openRowMenu}
-          onQualify={(c) => void actions.qualify(c, today)}
-          canQualify={online}
-          qualifying={actions.qualifying}
-          comesBack={state.parked}
-          selecting={
-            selecting
-              ? {
-                  head: headState(selection, shownIds, listIds),
-                  chosen: new Set(chosen),
-                  onHead: () => setSelection((now) => toggleHead(now, shownIds, listIds)),
-                  onToggle: (id) => setSelection((now) => toggleChosen(now, id, listIds)),
-                }
-              : undefined
-          }
-        />
-      </>
+      <CompanyList
+        summary={(
+          <p className={styles.result} role="status">
+            {filtered ? (
+              <>
+                <b>{listing.sorted.length.toLocaleString("en-GB")}</b> of {countNoun(state.group, listing.scoped.length, state.parked)} match
+                <button type="button" className={styles.linkButton} onClick={() => update(clearedFilters)}>
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <b>{countNoun(state.group, listing.sorted.length, state.parked)}</b>
+            )}
+          </p>
+        )}
+        companies={shownRows}
+        hidden={hidden}
+        pageSize={PAGE_SIZE}
+        group={state.group}
+        fields={shown}
+        settings={settings}
+        query={state.q.trim()}
+        today={today}
+        sort={sort}
+        onSort={(key) => update((now) => sortedByHead(now, fields, key))}
+        onMore={() => setExtra({ key: viewKey, rows: (extra.key === viewKey ? extra.rows : 0) + PAGE_SIZE })}
+        recordHref={(id) => over(pathname, search, `company=${id}`)}
+        onEdit={edit}
+        onRowMenu={openRowMenu}
+        onQualify={(c) => void actions.qualify(c, today)}
+        canQualify={online}
+        qualifying={actions.qualifying}
+        comesBack={state.parked}
+        selecting={
+          selecting
+            ? {
+                head: headState(selection, shownIds, listIds),
+                chosen: new Set(chosen),
+                onHead: () => setSelection((now) => toggleHead(now, shownIds, listIds)),
+                onToggle: (id) => setSelection((now) => toggleChosen(now, id, listIds)),
+              }
+            : undefined
+        }
+      />
     );
   }
 

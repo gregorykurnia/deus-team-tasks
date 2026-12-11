@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 const buildId = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? `local-${Date.now().toString(36)}`;
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   env: { NEXT_PUBLIC_BUILD_ID: buildId },
   generateBuildId: async () => buildId,
   async headers() {

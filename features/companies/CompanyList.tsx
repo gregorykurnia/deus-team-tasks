@@ -7,7 +7,7 @@
 // Parked companies (N20) get a Comes back column, a ringed pill like a parked task's. While selecting several (Active), a
 // checkbox leads each row, the head's ticks every row shown, the name is plain text and a row's click ticks it.
 import Link from "next/link";
-import type { CSSProperties, MouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { searchedFields, type CompanyGroup, type CompanySortDir } from "@/lib/companies";
 import type { CompanyField, CompanySettings } from "@/lib/companySettings";
@@ -31,6 +31,7 @@ import styles from "./Companies.module.css";
 const num = (n: number) => n.toLocaleString("en-GB");
 
 interface CompanyListProps {
+  summary: ReactNode;
   companies: PipelineEntry[]; // what's shown, in order
   hidden: number; // matching companies beyond them
   pageSize: number;
@@ -139,9 +140,33 @@ function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
 }
 
 export default function CompanyList(props: CompanyListProps) {
-  const { companies, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
+  const { summary, companies, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
   const leads = group === "toApproach";
   const grid = gridOf(fields, comesBack, leads);
+  const scrollPort = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const port = scrollPort.current;
+    const content = table.current;
+    if (!port || !content) return;
+    const measure = () => {
+      const left = port.scrollLeft > 1;
+      const right = port.scrollWidth - port.clientWidth - port.scrollLeft > 1;
+      setEdges((previous) => previous.left === left && previous.right === right ? previous : { left, right });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(port);
+    observer.observe(content);
+    port.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      observer.disconnect();
+      port.removeEventListener("scroll", measure);
+    };
+  }, []);
+
   const arrivals = useArrivals("companies");
   const searchedKeys = new Set(searchedFields(group));
   const head = (label: string, key: string) => {
@@ -160,8 +185,22 @@ export default function CompanyList(props: CompanyListProps) {
   };
   return (
     <>
-      <div className={styles.wrap}>
-        <div className={`${styles.table}${leads ? ` ${styles.leads}` : ""}`} style={{
+      <div className={styles.listTop}>
+        {summary}
+        {(edges.left || edges.right) && (
+          <div className={styles.columnNav} role="group" aria-label="Scroll company columns">
+            <span>More columns</span>
+            <button type="button" aria-label="Scroll columns left" aria-disabled={!edges.left} onClick={() => edges.left && scrollPort.current?.scrollBy({ left: -240 })}>
+              <Icon name="left" size={16} />
+            </button>
+            <button type="button" aria-label="Scroll columns right" aria-disabled={!edges.right} onClick={() => edges.right && scrollPort.current?.scrollBy({ left: 240 })}>
+              <Icon name="right" size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div className={styles.wrap} ref={scrollPort} data-more-left={edges.left || undefined} data-more-right={edges.right || undefined}>
+        <div ref={table} className={`${styles.table}${leads ? ` ${styles.leads}` : ""}`} style={{
           "--cols": grid.columns,
           "--minw": `${grid.minWidth}px`,
           "--lead-company-width": leads ? `${LEAD_COLUMN_WIDTHS.company}px` : undefined,
@@ -237,7 +276,8 @@ export default function CompanyList(props: CompanyListProps) {
                   {fields.map((f) => {
                     const cell = cellOf(c, f, group, settings, today);
                     if (isReadOnlyCompanyField(f.type)) return <ReadOnlyCell key={f.key} field={f} cell={cell} />;
-                    const classes = [styles.cell, f.type === "long" && styles.long, cell.kind === "empty" && styles.emptyCell, BARE_ON_PHONE.has(f.key) && styles.bare];
+                    const labelledLeadDetail = leads && (f.key === "reach" || f.key === "type");
+                    const classes = [styles.cell, (f.type === "long" || labelledLeadDetail) && styles.long, cell.kind === "empty" && styles.emptyCell, !labelledLeadDetail && BARE_ON_PHONE.has(f.key) && styles.bare];
                     return (
                       <button
                         key={f.key}
