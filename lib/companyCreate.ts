@@ -32,26 +32,29 @@ export async function retireCompanyId(id: number): Promise<void> {
   });
 }
 
-export async function createCompany(fields: CompanyPatch, knownMaxId: number, onAllocate?: (id: number) => void): Promise<number> {
-  // Keep the stamp fixed across ID and transaction retries so a lost reply can be confirmed.
-  const addedAt = Date.now();
+// Kept by a form across retries of the same submission. An allocated ID is retained once a write may have landed.
+export interface CompanyCreateAttempt {
+  pending?: { id: number; addedAt: number };
+}
+
+export async function createCompany(fields: CompanyPatch, knownMaxId: number, onAllocate?: (id: number) => void, submission: CompanyCreateAttempt = {}): Promise<number> {
+  const addedAt = submission.pending?.addedAt ?? Date.now();
   let floor = knownMaxId;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const id = await allocateCompanyId(floor);
+    const id = submission.pending?.id ?? await allocateCompanyId(floor);
     onAllocate?.(id);
     const ref = companyRef(id);
     const entries = Object.entries({ ...fields, id, addedAt }).filter(([, value]) => value !== undefined);
-    let attemptedCreate = false;
     const created = await runTransaction(clientsDb, async (tx) => {
       const snap = await tx.get(ref);
       if (snap.exists()) {
-        if (!attemptedCreate) return false;
-        // A transaction retry can see its own create after a lost reply. Confirm its fields without writing again.
+        if (submission.pending?.id !== id) return false;
+        // The creation stamp survives later edits. Confirm the original add without replacing those edits.
         const stored = snap.data();
-        if (Object.keys(stored).length === entries.length && entries.every(([key, value]) => stored[key] === value)) return true;
+        if (stored.id === id && stored.addedAt === addedAt && stored.addedBy === fields.addedBy) return true;
         throw new Error("Couldn't confirm whether the company was added. Check the company list before retrying.");
       }
-      attemptedCreate = true;
+      submission.pending = { id, addedAt };
       tx.set(ref, Object.fromEntries(entries));
       return true;
     });

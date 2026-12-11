@@ -5,7 +5,7 @@ import { clearAll, EMULATOR_HOST, readAll, readFields, seed } from "../tests/sup
 import type { PipelineEntry } from "./clientTypes";
 import { companyGroup, DEAL_DONE_STATUS, filterCompanies, groupFlags, NO_VALUE, TEAM_PIC } from "./companies";
 import { applyCompanyChanges, CompanyChangesError, listCompanies, previewCompanyChanges } from "./companyChatServer";
-import { companyRef } from "./companyCreate";
+import { companyRef, type CompanyCreateAttempt } from "./companyCreate";
 import { addCompany, qualifyCompany } from "./companyWrites";
 import { USE_EMULATOR } from "./emulator";
 import { companiesCsv } from "./exports";
@@ -174,6 +174,22 @@ describe("saving companies from chat", () => {
 });
 
 describe("retrying app company writes", () => {
+  it("reuses a lead's ID after an unanswered commit and keeps a newer edit", async () => {
+    transactions.mockImplementationOnce(real.runTransaction).mockImplementationOnce(async (database, work, options) => {
+      await real.runTransaction(database, work, options);
+      throw new FirebaseError("unavailable", "Lost create reply");
+    });
+    const attempt: CompanyCreateAttempt = {};
+    const lead = { company: "Juniper Works", teamPic: "Maya Chen", contact: "Old number", ...groupFlags("toApproach") };
+    await expect(addCompany(lead, 0, "Maya Chen", attempt)).rejects.toThrow("Lost create reply");
+    const first = await storedCompany(1);
+    expect(first).toMatchObject({ ...lead, id: 1, addedBy: "Maya Chen", addedAt: expect.any(Number) });
+    await real.updateDoc(companyRef(1), { contact: "New number" });
+    await expect(addCompany(lead, 1, "Maya Chen", attempt)).resolves.toBe(1);
+    expect(await appCompanies()).toEqual([{ ...first, contact: "New number" }]);
+    expect(await counter()).toEqual({ next: 2 });
+  });
+
   it("confirms an attributed create with the original timestamp when its reply is lost", async () => {
     const now = Date.parse("2026-12-11T07:32:00Z");
     vi.useFakeTimers({ toFake: ["Date"] });

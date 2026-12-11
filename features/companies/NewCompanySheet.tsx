@@ -5,11 +5,10 @@
 // fails the sheet stays, with what was typed.
 import { useId, useState } from "react";
 import { useCompanies } from "@/desk/DeskData";
-import { maxCompanyId, moveChoices, NAME_MISSING, newCompanyData, newCompanyFields, type CompanyPatch } from "@/lib/companyEdit";
-import { COMPANY_GROUPS, type CompanyGroup } from "@/lib/companies";
+import { leadDetailFields, maxCompanyId, moveChoices, NAME_MISSING, newCompanyData, newCompanyFields, type CompanyPatch } from "@/lib/companyEdit";
+import { COMPANY_GROUPS, TEAM_PIC, type CompanyGroup } from "@/lib/companies";
 import type { CompanySettings } from "@/lib/companySettings";
-import { addCompany } from "@/lib/companyWrites";
-import { failureMessage } from "@/lib/connection";
+import { failureMessage, useConnection } from "@/lib/connection";
 import { useSignedIn } from "@/lib/useSignedIn";
 import Button from "@/ui/Button";
 import Field from "@/ui/Field";
@@ -17,47 +16,50 @@ import { TextInput } from "@/ui/Inputs";
 import Sheet, { SheetSpacer } from "@/ui/Sheet";
 import { useToast } from "@/ui/Toaster";
 import { DetailField, GroupOptions } from "./CompanyInputs";
+import { useCompanyCreation } from "./useCompanyCreation";
 import { useTeamNames } from "./useTeamNames";
 import styles from "./Companies.module.css";
 
 interface NewCompanySheetProps {
   group: CompanyGroup; // the group being looked at
+  lead: boolean;
   settings: CompanySettings;
   onClose: () => void;
   onAdded: (id: number, name: string, group: CompanyGroup) => void;
 }
 
-export default function NewCompanySheet({ group: initialGroup, settings, onClose, onAdded }: NewCompanySheetProps) {
+export default function NewCompanySheet({ group: initialGroup, lead, settings, onClose, onAdded }: NewCompanySheetProps) {
   const people = useTeamNames().names;
   const companies = useCompanies();
   const person = useSignedIn();
+  const { online, status } = useConnection();
   const toast = useToast();
   const [name, setName] = useState("");
   const [group, setGroup] = useState<CompanyGroup>(initialGroup);
   const [values, setValues] = useState<CompanyPatch>({});
   const [missing, setMissing] = useState(false);
   const [tries, setTries] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { busy, save } = useCompanyCreation();
   const groupLabel = useId();
 
-  const fields = newCompanyFields(settings, group);
-  const error = missing && !name.trim() ? NAME_MISSING : undefined;
+  const fields = lead ? leadDetailFields(settings) : newCompanyFields(settings, group);
+  const error = missing && !name.trim() ? (lead ? "Enter a company name" : NAME_MISSING) : undefined;
+  const unavailable = lead && (!online || !person);
 
   async function submit() {
-    if (busy) return;
+    if (busy || unavailable) return;
     setTries((n) => n + 1);
     const clean = name.trim();
     if (!clean) {
       setMissing(true);
       return;
     }
-    setBusy(true);
     try {
       const data = newCompanyData(clean, group, fields, values);
-      const id = await addCompany(data, maxCompanyId(companies.rows), person?.name);
-      onAdded(id, clean, group);
+      if (lead && person) data[TEAM_PIC] = person.name;
+      const id = await save(data, maxCompanyId(companies.rows), person?.name);
+      if (id !== undefined) onAdded(id, clean, group);
     } catch (err) {
-      setBusy(false);
       toast(failureMessage(err, "The company wasn't added. Check your connection and try again."), { error: true });
     }
   }
@@ -68,18 +70,19 @@ export default function NewCompanySheet({ group: initialGroup, settings, onClose
       onClose={onClose}
       title="New company"
       size="wide"
+      short={lead}
       initialFocus="input"
       footer={
         <>
           <SheetSpacer />
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="main" busy={busy} busyLabel="Adding…" onClick={() => void submit()}>
-            Add company
+          <Button variant="main" className={lead ? styles.leadButton : undefined} busy={busy} disabled={unavailable} busyLabel="Adding…" onClick={() => void submit()}>
+            {lead ? "Add lead" : "Add company"}
           </Button>
         </>
       }
     >
-      <div className={styles.newForm}>
+      <fieldset className={`${styles.newForm}${lead ? ` ${styles.newLeadForm}` : ""}`} disabled={busy || unavailable}>
         <Field label="Company name" error={error} focusKey={tries}>
           {(control) => (
             <TextInput
@@ -90,7 +93,7 @@ export default function NewCompanySheet({ group: initialGroup, settings, onClose
               autoComplete="off"
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void submit();
                 }
@@ -98,17 +101,20 @@ export default function NewCompanySheet({ group: initialGroup, settings, onClose
             />
           )}
         </Field>
-        <div>
-          <span className={styles.fieldLabel} id={groupLabel}>
-            Goes in
-          </span>
-          <GroupOptions groups={COMPANY_GROUPS} value={group} onChange={setGroup} labelledBy={groupLabel} four />
-        </div>
+        {!lead && (
+          <div>
+            <span className={styles.fieldLabel} id={groupLabel}>
+              Goes in
+            </span>
+            <GroupOptions groups={COMPANY_GROUPS} value={group} onChange={setGroup} labelledBy={groupLabel} four />
+          </div>
+        )}
         {fields.map((f) => (
           <DetailField key={f.key} field={f} value={values[f.key]} options={moveChoices(settings, f.key)} people={people} onChange={(v) => setValues((now) => ({ ...now, [f.key]: v }))} />
         ))}
-        <p className={styles.help}>Everything except the name is optional, and more fields are in the record once it’s added.</p>
-      </div>
+        {!lead && <p className={styles.help}>Everything except the name is optional, and more fields are in the record once it’s added.</p>}
+      </fieldset>
+      {lead && status === "offline" && <p className={styles.help} role="status">Offline. Leads can&apos;t be added.</p>}
     </Sheet>
   );
 }

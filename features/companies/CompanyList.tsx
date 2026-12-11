@@ -33,6 +33,7 @@ const num = (n: number) => n.toLocaleString("en-GB");
 interface CompanyListProps {
   summary: ReactNode;
   companies: PipelineEntry[]; // what's shown, in order
+  justAdded: ReadonlySet<number>;
   hidden: number; // matching companies beyond them
   pageSize: number;
   group: CompanyGroup;
@@ -140,7 +141,7 @@ function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
 }
 
 export default function CompanyList(props: CompanyListProps) {
-  const { summary, companies, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
+  const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
   const leads = group === "toApproach";
   const grid = gridOf(fields, comesBack, leads);
   const scrollPort = useRef<HTMLDivElement>(null);
@@ -219,6 +220,7 @@ export default function CompanyList(props: CompanyListProps) {
             {companies.map((c) => {
               const sub = subline(c, group);
               const arrival = arrivals.get(String(c.id)) ?? "none";
+              const added = justAdded.has(c.id);
               return (
                 <article
                   key={c.id}
@@ -245,16 +247,17 @@ export default function CompanyList(props: CompanyListProps) {
                           </Link>
                         )}
                       </p>
-                      {(sub || isTagged(arrival)) && (
+                      {(sub || (!added && isTagged(arrival))) && (
                         <p className={styles.meta}>
                           {sub && <Highlight text={sub} query={query} />}
-                          {isTagged(arrival) && (
+                          {!added && isTagged(arrival) && (
                             <span className={styles.liveGap}>
                               <LiveTag />
                             </span>
                           )}
                         </p>
                       )}
+                      {added && <p className={styles.meta}><LiveTag>Just added</LiveTag></p>}
                     </div>
                   </div>
                   {leads && (

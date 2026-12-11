@@ -173,9 +173,11 @@ describe("deleting (B14)", () => {
 });
 
 describe("new company (B1, B3)", () => {
-  it("asks for what the group's list shows, and the contact person", () => {
-    expect(newCompanyFields(settings, "active").map((f) => f.key)).toEqual(["pic", "teamPic", "status", "priority", "date", "target", "product", "gbaTrials", "notes"]);
-    expect(newCompanyFields(settings, "noOrNotNow").map((f) => f.key)).toContain("pic");
+  it("asks for both contact fields before the fields shown in any group's list", () => {
+    expect(newCompanyFields(settings, "active").map((f) => f.key)).toEqual(["pic", "contact", "teamPic", "status", "priority", "date", "target", "product", "gbaTrials", "notes"]);
+    for (const group of ["toApproach", "dealDone", "noOrNotNow"] as const) {
+      expect(newCompanyFields(settings, group).slice(0, 2).map((field) => field.key)).toEqual(["pic", "contact"]);
+    }
   });
 
   it("omits blank details when creating a client and keeps blank edits available for clearing on a move", () => {

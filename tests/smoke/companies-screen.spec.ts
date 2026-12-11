@@ -1,8 +1,9 @@
 // Companies (task 3.8, guide 6.5, 4.9, 4.10): the four group tiles, where to act on Active, filters, sort, search with
 // "found in other groups", the list's empty and loading states, and qualification from To approach.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { company, isoDay, seedCompanies, settledOnline, storedById } from "./data";
+import { company, isoDay, seedCompanies, settledOnline, stored, storedById } from "./data";
+import { seed } from "../support/emulator";
 import { addDays, jakartaDateTime, shortDate, weekdayDate } from "../../lib/dates";
 
 test.use({ timezoneId: "UTC" });
@@ -202,13 +203,13 @@ const LONG_NAME = "Alexandra Natasha Prameswari Tan";
 const CONTACT_DETAILS = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper";
 const leadNames = [LONG_COMPANY, "Borneo Retail", "Citra Mart", "Legacy Holdings"];
 
-async function seedLeads(page: Page) {
+async function seedLeads(page: Page, freeze = true) {
   const today = jakartaDateTime(Date.now())!.date;
   const stamp = Date.parse(`${today}T07:32:00Z`);
   const thisYear = Number(today.slice(0, 4));
   const oldStamp = Date.parse(`${thisYear - 1}${today.slice(4)}T07:32:00Z`);
   const date = addDays(today, -13);
-  await page.clock.setFixedTime(new Date(`${today}T12:00:00Z`));
+  if (freeze) await page.clock.setFixedTime(new Date(`${today}T12:00:00Z`));
   await seedCompanies([
     company(4, { company: LONG_COMPANY, _raw: true, status: "", date, addedBy: LONG_NAME, addedAt: stamp, industry: "Retail logistics", product: "Warehouse analytics", pic: "Rina Putri", contact: CONTACT_DETAILS, sourcing: "Partner referral", teamPic: "Maya Chen", priority: "High", type: "Client", reach: addDays(today, 7), notes: "Call next week" }),
     company(3, { company: "Borneo Retail", _raw: true, status: "", date, addedBy: "Dewi", addedAt: stamp - 5 * 3_600_000 }),
@@ -453,4 +454,347 @@ test("L2: click and Space qualify a lead, Undo restores its fields, and offline 
     await expect(row(page, company)).toBeVisible();
     await expect(page.getByText("Qualified", { exact: true })).toHaveCount(0);
   }
+});
+
+const TEST_LEAD_PERSON = "Maya Chen";
+const TEST_LEAD_EMAIL = "maya.leads@deushcs.com";
+const leadForm = (page: Page) => page.getByRole("form", { name: "Quick add lead" });
+const leadSignIn = (page: Page) => page.getByRole("link", { name: "Sign in to add leads", exact: true });
+const leadCompany = (page: Page) => leadForm(page).getByRole("textbox", { name: "Company", exact: true });
+const addedLeads = async () => (await stored("clients", "pipeline")).filter((item) => item.addedBy === TEST_LEAD_PERSON && item.teamPic === TEST_LEAD_PERSON);
+const clientCreateCommit = /127\.0\.0\.1:8180\/v1\/projects\/deus-client-tracker\/databases\/[^/]+\/documents:commit(?:\?|$)/;
+
+async function signInForLeads(page: Page, next = LEADS_URL) {
+  await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" }));
+  await seed("tasks", "people", [{ id: TEST_LEAD_EMAIL, email: TEST_LEAD_EMAIL, name: TEST_LEAD_PERSON, active: true }]);
+  await leadSignIn(page).click();
+  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(next)}`);
+  await page.getByRole("textbox", { name: "Work email" }).fill(TEST_LEAD_EMAIL);
+  await page.getByRole("button", { name: "Send code", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Enter the code" })).toBeVisible();
+  const code = (await stored("tasks", "_fakeMail")).find((mail) => mail.to === TEST_LEAD_EMAIL)?.code;
+  expect(code).toMatch(/^\d{6}$/);
+  for (const [index, digit] of [...String(code)].entries()) {
+    await page.getByRole("textbox", { name: `Digit ${index + 1}`, exact: true }).pressSequentially(digit);
+  }
+  await expect(page).toHaveURL(next);
+  await settledOnline(page);
+  await expect(page.getByText(`Signed in as ${TEST_LEAD_PERSON}`, { exact: true })).toHaveCount(0);
+}
+
+const quickLeadShot = (page: Page, name: string, style = "") => page.screenshot({
+  path: `test-results/L3/${name}.png`,
+  animations: "disabled",
+  caret: "initial", // Keep screenshots from adding inline styles while a linked page hydrates.
+  style: `nextjs-portal { display: none !important; } ${style}`,
+});
+
+async function checkLeadLayout(page: Page) {
+  const result = await leadForm(page).evaluate((form) => {
+    const width = document.documentElement.clientWidth;
+    const fields = [...form.querySelectorAll("label")].map((label) => {
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      const words = text.getBoundingClientRect();
+      const input = label.control!.getBoundingClientRect();
+      return words.left >= input.left - 1 && words.right <= input.right + 1 && words.bottom <= input.top
+        && input.left >= 0 && input.right <= width && input.height >= 40;
+    });
+    return { visible: fields.filter(Boolean).length, width, pageWidth: document.documentElement.scrollWidth };
+  });
+  expect(result).toEqual({ visible: 6, width: result.width, pageWidth: result.width });
+  const companyColumn = page.getByRole("button", { name: /^Company(?:\s*, sorted .*)?$/ });
+  await expect(companyColumn).toBeVisible();
+  expect((await leadForm(page).boundingBox())!.y + (await leadForm(page).boundingBox())!.height).toBeLessThan((await companyColumn.boundingBox())!.y);
+}
+
+test("L3: quick add returns from sign-in, tabs through suggestions and saves once above the current sort and search", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedLeads(page, false);
+  await seedCompanies([company(5, { company: "Pelita Foods", product: "POS", industry: "Food service", sourcing: "Direct enquiry" })]);
+  await expect(leadSignIn(page)).toBeVisible();
+  await expect(leadForm(page)).toHaveCount(0);
+  await quickLeadShot(page, "signed-out-1440");
+
+  await signInForLeads(page);
+  await expect(leadCompany(page)).toBeEnabled();
+  for (const width of [1440, 1024, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    await checkLeadLayout(page);
+    if (width === 1440) await quickLeadShot(page, "quick-add-ready-1440");
+  }
+  const form = leadForm(page);
+  const name = leadCompany(page);
+  await name.fill("   ");
+  await name.press("Enter");
+  await expect(form.getByRole("alert")).toHaveText("Enter a company name");
+  await expect(name).toBeFocused();
+  expect(await addedLeads()).toHaveLength(0);
+  await quickLeadShot(page, "required-name-800");
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await name.fill("Pelita Foods");
+  await expect(form.getByText("Already in Active: Pelita Foods")).toBeVisible();
+  await quickLeadShot(page, "duplicate-note-1024");
+  await name.fill("pt Pelita-Foods tbk");
+  await expect(form.getByText("Already in Active: Pelita Foods")).toBeVisible();
+
+  await name.press("Tab");
+  const industry = form.getByRole("combobox", { name: "Industry" });
+  await expect(industry).toBeFocused();
+  await industry.pressSequentially("ret");
+  await industry.press("ArrowDown");
+  const option = form.getByRole("option", { name: "Retail logistics" });
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  const warning = (await form.getByText("Already in Active: Pelita Foods").boundingBox())!;
+  expect(warning.x + warning.width).toBeLessThan((await option.boundingBox())!.x);
+  expect(await option.locator("span").evaluate((text) => {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getClientRects().length;
+  })).toBe(1);
+  await quickLeadShot(page, "suggestions-wide-1024");
+  await industry.press("Enter");
+  await expect(industry).toHaveValue("Retail logistics");
+  expect(await addedLeads()).toHaveLength(0);
+
+  await industry.press("Tab");
+  const product = form.getByRole("combobox", { name: "Desired product" });
+  await expect(product).toBeFocused();
+  await product.fill("POS, ware");
+  await product.press("ArrowDown");
+  await product.press("Enter");
+  await expect(product).toHaveValue("POS, Warehouse analytics");
+  await product.press("Tab");
+
+  const contact = form.getByRole("textbox", { name: "Contact person" });
+  await expect(contact).toBeFocused();
+  await contact.fill("  Ren Tan  ");
+  await contact.press("Tab");
+  const details = form.getByRole("textbox", { name: "Contact details" });
+  await expect(details).toBeFocused();
+  await details.fill(CONTACT_DETAILS);
+  await details.press("Tab");
+  const source = form.getByRole("combobox", { name: "Lead source" });
+  await expect(source).toBeFocused();
+  await source.fill("part");
+  await source.press("ArrowDown");
+  await source.press("Enter");
+  await expect(source).toHaveValue("Partner referral");
+
+  await page.getByRole("button", { name: /^Company(?:\s*, sorted .*)?$/ }).click();
+  await expect(page).toHaveURL(/sort=company/);
+  await search(page).fill("not a matching name");
+  await expect(page).toHaveURL(/q=not\+a\+matching\+name/);
+  await expect(rows(page)).toHaveCount(0);
+  await search(page).fill("");
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.setViewportSize({ width: 800, height: 900 });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(clientCreateCommit, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await source.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    const adding = form.getByRole("button", { name: "Adding…" });
+    await expect(adding).toBeVisible();
+    await expect(adding).toHaveCSS("opacity", "1");
+    await expect(name).toBeDisabled();
+    expect(await addedLeads()).toHaveLength(0);
+    await checkLeadLayout(page);
+    await quickLeadShot(page, "saving-readable-800");
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(async () => {
+      const last = (await rows(page).last().boundingBox())!;
+      const nav = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
+      return nav.y - (last.y + last.height);
+    }).toBeGreaterThanOrEqual(0);
+    await quickLeadShot(page, "list-scroll-end-800");
+  } finally {
+    release();
+  }
+  await expect(row(page, "pt Pelita-Foods tbk").getByText("Just added")).toBeVisible();
+  await expect(name).toBeFocused();
+  await expect.poll(() => names(page)).toEqual(["pt Pelita-Foods tbk", ...leadNames.toSorted((a, b) => a.localeCompare(b))]);
+  for (const control of await form.locator("input").all()) await expect(control).toBeEmpty();
+  const saved = await addedLeads();
+  expect(saved).toEqual([expect.objectContaining({
+    id: expect.any(String), company: "pt Pelita-Foods tbk", _raw: true, addedAt: expect.any(Number),
+    industry: "Retail logistics", product: "POS, Warehouse analytics", pic: "Ren Tan", contact: CONTACT_DETAILS, sourcing: "Partner referral",
+  })]);
+  expect(saved[0].id).not.toBe("5");
+  expect(await storedById("clients", "pipeline", 5)).toEqual({ ...company(5, { company: "Pelita Foods", product: "POS", industry: "Food service", sourcing: "Direct enquiry" }), id: "5" });
+
+  await search(page).fill("not a matching name");
+  await expect(page).toHaveURL(/q=not\+a\+matching\+name/);
+  await name.fill("Zinnia Power");
+  await name.press("Enter");
+  await expect.poll(() => names(page)).toEqual(["Zinnia Power", "pt Pelita-Foods tbk"]);
+  await expect(row(page, "Zinnia Power").getByRole("img", { name: `Added by ${TEST_LEAD_PERSON}` })).toBeVisible();
+  await expect.poll(addedLeads).toHaveLength(2);
+  await expect(page.getByRole("status").filter({ hasText: "Zinnia Power added to To approach" })).toHaveCount(1);
+  const tags = page.getByText("Just added", { exact: true });
+  await expect(tags).toHaveCount(2);
+  for (const tag of await tags.all()) {
+    expect(await tag.evaluate((el) => el.getBoundingClientRect().right <= el.closest("p")!.getBoundingClientRect().right)).toBe(true);
+  }
+  const lastAdded = (await rows(page).last().boundingBox())!;
+  const navigation = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
+  expect(lastAdded.y + lastAdded.height).toBeLessThanOrEqual(navigation.y);
+  await quickLeadShot(page, "just-added-tags-800");
+  await page.reload();
+  await expect(panel(page, "To approach").getByText("No companies to approach match")).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+
+  let finish!: () => void;
+  const lateReply = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route(clientCreateCommit, async (route) => {
+    await lateReply;
+    await route.continue();
+  });
+  try {
+    await name.fill("After leaving To approach");
+    await name.press("Enter");
+    await expect(form.getByRole("button", { name: "Adding…" })).toBeVisible();
+    await tile(page, "Active").click();
+    await expect(form).toHaveCount(0);
+  } finally {
+    finish();
+  }
+  await expect.poll(addedLeads).toHaveLength(3);
+  await expect(page.getByText("After leaving To approach added to To approach")).toHaveCount(0);
+  await tile(page, "To approach").click();
+  await search(page).clear();
+  await expect(row(page, "After leaving To approach")).toBeVisible();
+  await expect(row(page, "After leaving To approach").getByText("Just added")).toHaveCount(0);
+});
+
+test("L3: a refused write retains the draft for Retry and offline disables it", async ({ page, context }) => {
+  await seedLeads(page, false);
+  await expect(leadSignIn(page)).toBeVisible();
+  await expect(rows(page)).toHaveCount(4);
+  await quickLeadShot(page, "before-1440", '[aria-label="To approach"] > div:has(> a[href^="/sign-in"]) { display: none; }');
+  await quickLeadShot(page, "after-1440");
+  await signInForLeads(page);
+  const name = leadCompany(page);
+  const contact = leadForm(page).getByRole("textbox", { name: "Contact details" });
+  await context.setOffline(true);
+  await expect(leadForm(page).getByText("Offline. Leads can't be added.")).toBeVisible();
+  for (const control of await leadForm(page).locator("input").all()) await expect(control).toBeDisabled();
+  await quickLeadShot(page, "offline-final-1440");
+  await context.setOffline(false);
+  await expect(name).toBeEnabled();
+
+  const longName = "PT " + "Rimba".repeat(40);
+  await name.fill(longName);
+  await contact.fill(CONTACT_DETAILS);
+  await page.route(clientCreateCommit, (route) => route.fulfill({
+    status: 403,
+    headers: { "Access-Control-Allow-Origin": "*" },
+    json: { error: { code: 403, status: "PERMISSION_DENIED", message: "Lead creation refused for this test" } },
+  }));
+  await contact.press("Enter");
+  const retry = page.getByRole("button", { name: "Try again", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(name).toHaveValue(longName);
+  await expect(contact).toHaveValue(CONTACT_DETAILS);
+  expect(await addedLeads()).toHaveLength(0);
+  await quickLeadShot(page, "failure-final-1440");
+
+  await page.unroute(clientCreateCommit);
+  await retry.click();
+  await expect(row(page, longName).getByText("Just added")).toBeVisible();
+  await expect(name).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  await expect.poll(addedLeads).toEqual([expect.objectContaining({ company: longName, contact: CONTACT_DETAILS })]);
+});
+
+function sheetField(sheet: Locator, label: string) {
+  return sheet.getByRole("textbox", { name: new RegExp(`^${label}(?:\\s|$)`) });
+}
+
+test("L3: the desktop New company sheet saves contact details and the company record reads them after reload", async ({ page }) => {
+  await seedLeads(page, false);
+  await signInForLeads(page);
+  await page.goto("/companies?newCompany=1");
+  const sheet = page.getByRole("dialog", { name: "New company" });
+  await settledOnline(page);
+  await sheetField(sheet, "Company name").fill("Green River");
+  await sheetField(sheet, "Contact details").fill(CONTACT_DETAILS);
+  await quickLeadShot(page, "company-sheet-settled-1440");
+  const last = sheet.getByText(/Everything except the name is optional/);
+  const add = sheet.getByRole("button", { name: "Add company", exact: true });
+  await last.scrollIntoViewIfNeeded();
+  const lastBox = (await last.boundingBox())!;
+  expect(lastBox.y + lastBox.height).toBeLessThan((await add.boundingBox())!.y);
+  await quickLeadShot(page, "company-sheet-scroll-end-1440");
+  await add.click();
+  const companyRecord = row(page, "Green River").getByRole("link", { name: "Green River" });
+  await companyRecord.click();
+  await expect(page).toHaveURL(/[?&]company=\d+/);
+  await page.reload();
+  const record = page.getByRole("dialog", { name: "Green River" });
+  await expect(record.getByRole("button", { name: `Contact details: ${CONTACT_DETAILS}. Change` })).toBeAttached();
+  await expect.poll(async () => (await stored("clients", "pipeline")).find((item) => item.company === "Green River"))
+    .toMatchObject({ company: "Green River", contact: CONTACT_DETAILS, addedBy: TEST_LEAD_PERSON, addedAt: expect.any(Number) });
+});
+
+test("L3: phone Add lead requires sign-in and its New company sheet saves the six lead fields", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Uses the 390px phone project.");
+  test.setTimeout(120_000);
+  const viewport = page.viewportSize()!;
+  await seedLeads(page, false);
+  await page.goto(`${LEADS_URL}&newCompany=lead`);
+  await expect(leadSignIn(page)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "New company" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add lead", exact: true })).toHaveCount(0);
+  await quickLeadShot(page, "phone-signed-out-390");
+  await expect(rows(page)).toHaveCount(4);
+  await quickLeadShot(page, "phone-signed-out-ready-390");
+  await signInForLeads(page);
+
+  const add = page.getByRole("button", { name: "Add lead", exact: true });
+  await expect(add).toBeEnabled();
+  await expect(leadForm(page)).toBeHidden();
+  const nav = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
+  const addBox = (await add.boundingBox())!;
+  const first = (await rows(page).first().boundingBox())!;
+  expect(addBox.y + addBox.height).toBeLessThan(first.y);
+  expect(first.y).toBeLessThan(nav.y);
+  await quickLeadShot(page, "add-lead-settled-390");
+  await add.click();
+  const sheet = page.getByRole("dialog", { name: "New company" });
+  await expect(sheet).toBeVisible();
+  await page.reload();
+  const labels = ["Company name", "Industry", "Desired product", "Contact person", "Contact details", "Lead source"];
+  const phoneContact = "+62 812 5555 1234";
+  const answers = ["Laut Systems", "Logistics", "WiFi", "Fara", phoneContact, "Workshop"];
+  await expect(sheet.getByRole("textbox")).toHaveCount(6);
+  for (const [i, label] of labels.entries()) await sheetField(sheet, label).fill(answers[i]);
+  await quickLeadShot(page, "lead-sheet-fit-390");
+
+  await page.setViewportSize({ width: viewport.width, height: 590 });
+  const last = sheetField(sheet, "Lead source");
+  await last.scrollIntoViewIfNeeded();
+  const footer = (await sheet.getByRole("button", { name: "Add lead", exact: true }).boundingBox())!;
+  const heading = (await sheet.getByRole("heading", { name: "New company" }).boundingBox())!;
+  const content = (await last.boundingBox())!;
+  expect(heading.y + heading.height).toBeLessThan(content.y);
+  expect(content.y + content.height).toBeLessThan(footer.y);
+  expect(footer.y + footer.height).toBeLessThanOrEqual(590);
+  await quickLeadShot(page, "lead-sheet-fit-scroll-end-390");
+  await page.setViewportSize(viewport);
+
+  await sheet.getByRole("button", { name: "Add lead", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(row(page, "Laut Systems").getByText("Just added")).toBeInViewport();
+  await expect(row(page, "Laut Systems").getByRole("img", { name: `Added by ${TEST_LEAD_PERSON}` })).toBeVisible();
+  await expect.poll(addedLeads).toEqual([expect.objectContaining({
+    company: "Laut Systems", _raw: true, industry: "Logistics", product: "WiFi", pic: "Fara", contact: phoneContact, sourcing: "Workshop",
+  })]);
 });

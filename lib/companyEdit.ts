@@ -264,10 +264,21 @@ export function deleteBlocked(tasks: SourceState, notes: SourceState, online: bo
 
 /* ---------- New company (B1, B3, 5.5) ---------- */
 
-// The fields the new company sheet asks for: what the group's list shows, and the contact person.
+const LEAD_DETAIL_KEYS = ["industry", "product", "pic", "contact", "sourcing"] as const;
+
+export function leadDetailFields(settings: CompanySettings): CompanyField[] {
+  const fields = settings.fields.toApproach;
+  return LEAD_DETAIL_KEYS.map((key) => fields.find((field) => field.key === key)!);
+}
+
+// The fields the new company sheet asks for: what the group's list shows, and the two contact fields.
 export function newCompanyFields(settings: CompanySettings, group: CompanyGroup): CompanyField[] {
-  const shown = settings.fields[group].filter((f) => f.shown || f.key === "pic");
-  return [...shown.filter((f) => f.key === "pic"), ...shown.filter((f) => f.key !== "pic")]; // the contact comes first, as in the prototype
+  const fields = settings.fields[group];
+  return [
+    ...fields.filter((f) => f.key === "pic"),
+    ...fields.filter((f) => f.key === "contact"),
+    ...fields.filter((f) => f.shown && f.key !== "pic" && f.key !== "contact"),
+  ];
 }
 
 export type NewCompanyData = CompanyPatch & Pick<PipelineEntry, "company"> & ReturnType<typeof groupFlags>;

@@ -255,6 +255,125 @@
   padding: 6px 14px 12px;
 }
 
+.quickAdd {
+  margin: 0 6px 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-row);
+}
+
+.leadForm {
+  position: relative;
+  z-index: 1;
+}
+
+.leadFields,
+.leadActions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) repeat(3, minmax(0, 1.1fr)) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.leadFields {
+  align-items: end;
+}
+
+.leadField {
+  position: relative;
+  min-width: 0;
+}
+
+.leadField label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: var(--w-bold);
+  overflow-wrap: anywhere;
+  word-spacing: .06em;
+}
+
+.leadField .leadInput {
+  height: 40px;
+  padding-inline: 8px;
+}
+
+.leadInput:disabled {
+  opacity: 0.64;
+}
+
+.leadOption {
+  overflow-wrap: anywhere;
+}
+
+.leadField .leadSuggestions {
+  right: auto;
+  width: max(100%, 190px);
+}
+
+.leadField:last-child .leadSuggestions {
+  right: 0;
+  left: auto;
+}
+
+.leadActions {
+  align-items: start;
+  margin-top: 8px;
+}
+
+.leadActions > button {
+  grid-column: -2 / -1;
+  justify-self: end;
+}
+
+.leadNotes {
+  grid-column: 1 / -2;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+
+.leadNotes[data-named] {
+  grid-column: 1;
+}
+
+.leadNotes p {
+  margin: 5px 0 0;
+}
+
+.leadNotes [role="alert"] {
+  color: var(--red-ink);
+}
+
+.leadButton {
+  word-spacing: .07em;
+}
+
+button.leadButton[aria-busy="true"] {
+  opacity: 1;
+}
+
+.phoneLead {
+  display: none;
+}
+
+@media (width < 700px) {
+  .phoneLead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: var(--t-label);
+  }
+
+  .leadForm {
+    display: none;
+  }
+}
+
 .result {
   margin: 13px 0;
   padding: 0 14px 8px;
@@ -1355,7 +1474,14 @@ button.pv:hover {
 }
 
 .newForm {
-  padding-top: 4px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 4px 0 0;
+}
+
+.newLeadForm {
+  gap: 12px;
 }
 
 .help {

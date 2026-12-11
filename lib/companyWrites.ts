@@ -11,7 +11,7 @@ import { expectOwnWrite } from "./liveChanges";
 import { db } from "./firebase";
 import { clientsDb } from "./firebaseClients";
 import { companyGroup, DEAL_DONE_STATUS, groupFlags, type CompanyGroup } from "./companies";
-import { companyRef, createCompany, retireCompanyId } from "./companyCreate";
+import { companyRef, createCompany, retireCompanyId, type CompanyCreateAttempt } from "./companyCreate";
 import { companyPatchFrom } from "./companyDates";
 import { MEETING_SOON, type CompanyPatch } from "./companyEdit";
 import { todayIso } from "./dates";
@@ -39,9 +39,9 @@ function previousValues(current: PipelineEntry, patch: CompanyPatch): CompanyPat
 
 /* ---------- New companies ---------- */
 
-export async function addCompany(fields: CompanyPatch, knownMaxId: number, addedBy?: string): Promise<number> {
+export async function addCompany(fields: CompanyPatch, knownMaxId: number, addedBy?: string, attempt?: CompanyCreateAttempt): Promise<number> {
   assertOnline("No connection. The company wasn't added.");
-  return createCompany({ ...fields, addedBy: addedBy?.trim() || undefined }, knownMaxId, (id) => expectOwnWrite("companies", String(id)));
+  return createCompany({ ...fields, addedBy: addedBy?.trim() || undefined }, knownMaxId, (id) => expectOwnWrite("companies", String(id)), attempt);
 }
 
 /* ---------- Changing a company ---------- */

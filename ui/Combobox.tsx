@@ -14,6 +14,9 @@ export interface ComboOption {
 
 interface ComboboxProps {
   id?: string;
+  disabled?: boolean;
+  className?: string;
+  listClassName?: string;
   "aria-label"?: string;
   "aria-invalid"?: boolean | "true";
   "aria-describedby"?: string;
@@ -38,13 +41,16 @@ export default function Combobox({
   bare = false,
   highlightFirst = true,
   placeholder,
+  disabled,
+  className,
+  listClassName,
   ...aria
 }: ComboboxProps) {
   const listId = useId();
   const start = highlightFirst ? 0 : -1;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(start);
-  const shown = open && options.length > 0;
+  const shown = !disabled && open && options.length > 0;
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Focusing a field near a sheet's footer only reveals the input. Keep the choices above the pinned actions too.
@@ -96,7 +102,8 @@ export default function Combobox({
     <>
       <input
         {...aria}
-        className={bare ? styles.bare : styles.input}
+        className={[bare ? styles.bare : styles.input, className].filter(Boolean).join(" ")}
+        disabled={disabled}
         role="combobox"
         aria-expanded={shown}
         aria-controls={shown ? listId : undefined}
@@ -116,7 +123,7 @@ export default function Combobox({
       {shown && (
         // The mouse-down keeps focus in the field, so a click on an option still lands. The list is read and scrolled by keys through
         // the field (aria-activedescendant), so it has no tab stop of its own: the a11y checks skip axe's scrollable-region rule for it.
-        <div ref={list} className={styles.list} data-keys-via-input onMouseDown={(e) => e.preventDefault()}>
+        <div ref={list} className={[styles.list, listClassName].filter(Boolean).join(" ")} data-keys-via-input onMouseDown={(e) => e.preventDefault()}>
           {heading && <div className={styles.heading}>{heading}</div>}
           <div id={listId} role="listbox" aria-label={heading ?? "Suggestions"}>
             {options.map((o, i) => (

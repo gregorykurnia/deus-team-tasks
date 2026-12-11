@@ -11,12 +11,12 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompanies, useCompaniesById, useCompanyOptions, useNotes, useTasks } from "@/desk/DeskData";
-import { over } from "@/desk/areas";
+import { over, without } from "@/desk/areas";
 import PageHeader from "@/desk/PageHeader";
 import { useOverParam } from "@/desk/useOverParam";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { PartlyChanged } from "@/lib/taskWrites";
-import { deleteBlocked, deleteWording, hasField, partlyDeleteWording, RENAME_MISSING } from "@/lib/companyEdit";
+import { deleteBlocked, deleteWording, hasField, leadDetailFields, partlyDeleteWording, RENAME_MISSING } from "@/lib/companyEdit";
 import {
   COMPANY_GROUP_LABELS,
   COMPANY_GROUPS,
@@ -31,6 +31,7 @@ import {
 } from "@/lib/companies";
 import type { CompanyField } from "@/lib/companySettings";
 import { failureMessage, useConnection } from "@/lib/connection";
+import { useSignedIn } from "@/lib/useSignedIn";
 import {
   allParkedCopy,
   clearedFilters,
@@ -76,6 +77,7 @@ import GroupTiles from "./GroupTiles";
 import MoveDialog from "./MoveDialog";
 import NewCompanySheet from "./NewCompanySheet";
 import OptionsDialog, { type OptionChanges } from "./OptionsDialog";
+import QuickAddLead from "./QuickAddLead";
 import RowMenu from "./RowMenu";
 import { chosenIds, headState, NO_SELECTION, selectAll, selectAllOffer, selectedLine, toggleChosen, toggleHead, viewChanged, type Selection } from "@/lib/taskSelection";
 import { hasAnyLayer } from "@/ui/overlayStack";
@@ -97,6 +99,7 @@ export default function CompaniesScreen() {
   const search = useSearchParams();
   const today = useToday();
   const { status, online } = useConnection();
+  const person = useSignedIn();
   const companies = useCompanies();
   const byId = useCompaniesById();
   const tasks = useTasks();
@@ -110,6 +113,7 @@ export default function CompaniesScreen() {
   const state = useMemo(() => parseCompanyView(search), [search]);
   const fields = groupFields(settings, state.group);
   const shown = shownFields(settings, state.group);
+  const leadFields = useMemo(() => leadDetailFields(settings), [settings]);
 
   // The view is written to the address in place, so Back leaves the screen rather than stepping through filters.
   // It's read fresh from the address, so a change that lands while another is still settling isn't lost.
@@ -245,7 +249,18 @@ export default function CompaniesScreen() {
   };
 
   const newCompany = useOverParam("newCompany");
+  const addLeadSheet = search.get("newCompany") === "lead";
+  const signInForLeads = `/sign-in?next=${encodeURIComponent(without(pathname, search, ["newCompany"]))}`;
+  const [newLeads, setNewLeads] = useState<{ id: number; name: string }[]>([]);
+  const newLead = (id: number, name: string) => {
+    setNewLeads((leads) => [{ id, name }, ...leads.filter((previous) => previous.id !== id)]);
+  };
   function added(id: number, name: string, group: CompanyGroup) {
+    if (addLeadSheet) {
+      newCompany.close();
+      newLead(id, name);
+      return;
+    }
     // The sheet goes, and the list shows the group it went into with nothing hiding it.
     const params = new URLSearchParams(window.location.search);
     params.delete("newCompany");
@@ -298,8 +313,14 @@ export default function CompaniesScreen() {
   const sort = effectiveSort(state, fields);
   const products = useMemo(() => (listing ? productOptions(listing.scoped) : []), [listing]);
   const pics = useMemo(() => (listing ? picOptions(listing.scoped) : []), [listing]);
-  const shownRows = listing ? listing.sorted.slice(0, limit) : [];
-  const hidden = listing ? listing.sorted.length - shownRows.length : 0;
+  const pinned = state.group === "toApproach" ? newLeads.flatMap(({ id }) => {
+    const company = byId.get(id);
+    return company && companyGroup(company) === "toApproach" ? [company] : [];
+  }) : [];
+  const pinnedIds = new Set(pinned.map((company) => company.id));
+  const matchingRows = listing?.sorted.filter((company) => !pinnedIds.has(company.id)) ?? [];
+  const shownRows = [...pinned, ...matchingRows.slice(0, limit)];
+  const hidden = Math.max(0, matchingRows.length - limit);
   const listIds = useMemo(() => (listing ? listing.sorted.map((c) => String(c.id)) : []), [listing]);
   const shownIds = shownRows.map((c) => String(c.id));
   const chosen = useMemo(() => chosenIds(selection, listIds), [selection, listIds]);
@@ -375,7 +396,7 @@ export default function CompaniesScreen() {
         </div>
       </>
     );
-  } else if (listing.sorted.length === 0) {
+  } else if (shownRows.length === 0) {
     const which = emptyCase(listing.scoped.length, total);
     if (which === "nothingYet") {
       body = (
@@ -457,6 +478,7 @@ export default function CompaniesScreen() {
           </p>
         )}
         companies={shownRows}
+        justAdded={pinnedIds}
         hidden={hidden}
         pageSize={PAGE_SIZE}
         group={state.group}
@@ -539,6 +561,13 @@ export default function CompaniesScreen() {
             selectRef={selectButton}
           />
         )}
+        {state.group === "toApproach" && (
+          <>
+            <QuickAddLead companies={companies.rows} fields={leadFields} person={person?.name ?? null} online={online} offline={status === "offline"}
+              signInHref={signInForLeads} onOpenSheet={() => actions.openOver("newCompany=lead")} onAdded={newLead} />
+            <span className="sr-only" role="status">{newLeads[0] ? `${newLeads[0].name} added to To approach` : ""}</span>
+          </>
+        )}
         {body}
       </section>
       {selecting && listing && today && (
@@ -600,7 +629,10 @@ export default function CompaniesScreen() {
       {exporting && listing && today && (
         <ExportDialog group={state.group} companies={listing.sorted} fields={shown} filtered={filtered} today={today} onClose={() => setExporting(false)} />
       )}
-      {newCompany.open && <NewCompanySheet group={state.group} settings={settings} onClose={newCompany.close} onAdded={added} />}
+      {newCompany.open && (!addLeadSheet || (state.group === "toApproach" && person)) && (
+        <NewCompanySheet key={addLeadSheet ? "lead" : "company"} group={state.group} lead={addLeadSheet}
+          settings={settings} onClose={newCompany.close} onAdded={added} />
+      )}
 
       {editing && today && (() => {
         const c = live(editing.company);
