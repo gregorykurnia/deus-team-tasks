@@ -1,6 +1,6 @@
 // Companies: their four groups (B2), parking in Active (N20), search, filters, sorting, where to act (B6)
 // and the follow-up task (B11). Pure functions; writes are in companyWrites.ts.
-import { todayIso } from "./dates";
+import { isTimestamp, todayIso } from "./dates";
 import { isParked } from "./parking";
 import { idleDays, isGoneCold, isTargetClose } from "./urgency";
 import type { PipelineEntry, TableKey } from "./clientTypes";
@@ -215,6 +215,7 @@ function companySortValue(c: PipelineEntry, key: string, numeric: boolean, today
   if (key === "priority") return c.priority ? PRIORITY_RANK[c.priority] ?? 3 : null;
   if (key === "since") return c.date ? idleDays(c.date, today) : null; // days since the last action
   const v = c[key];
+  if (key === "addedAt") return isTimestamp(v) ? v : null;
   if (v === undefined || v === null || v === "") return null;
   if (numeric) {
     const n = parseFloat(String(v));
@@ -234,7 +235,10 @@ export function sortCompanies(
   return companies
     .map((c, i) => ({ c, i, v: companySortValue(c, key, numeric, today, order) }))
     .sort((a, b) => {
-      if (a.v === null || b.v === null) return a.v === b.v ? a.i - b.i : a.v === null ? 1 : -1;
+      if (a.v === null || b.v === null) {
+        if (a.v !== b.v) return a.v === null ? 1 : -1;
+        return key === "addedAt" ? b.c.id - a.c.id : a.i - b.i;
+      }
       if (a.v < b.v) return -sign;
       if (a.v > b.v) return sign;
       return a.i - b.i;

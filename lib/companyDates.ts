@@ -1,5 +1,11 @@
 import type { PipelineEntry } from "./clientTypes";
+import { jakartaDateTime, shortDate } from "./dates";
 import type { Task } from "./types";
+
+export function addedOnLabel(value: unknown, today: string): string {
+  const stamp = jakartaDateTime(value);
+  return stamp ? `${shortDate(stamp.date, today)}, ${stamp.time}` : "";
+}
 
 // B12: an open task's last action and deadline can move its company, never other tasks.
 // Kept pure so browser saves and server transactions use exactly the same rule.

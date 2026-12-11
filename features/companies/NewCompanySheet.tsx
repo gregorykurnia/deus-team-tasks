@@ -10,6 +10,7 @@ import { COMPANY_GROUPS, type CompanyGroup } from "@/lib/companies";
 import type { CompanySettings } from "@/lib/companySettings";
 import { addCompany } from "@/lib/companyWrites";
 import { failureMessage } from "@/lib/connection";
+import { useSignedIn } from "@/lib/useSignedIn";
 import Button from "@/ui/Button";
 import Field from "@/ui/Field";
 import { TextInput } from "@/ui/Inputs";
@@ -29,6 +30,7 @@ interface NewCompanySheetProps {
 export default function NewCompanySheet({ group: initialGroup, settings, onClose, onAdded }: NewCompanySheetProps) {
   const people = useTeamNames().names;
   const companies = useCompanies();
+  const person = useSignedIn();
   const toast = useToast();
   const [name, setName] = useState("");
   const [group, setGroup] = useState<CompanyGroup>(initialGroup);
@@ -52,7 +54,7 @@ export default function NewCompanySheet({ group: initialGroup, settings, onClose
     setBusy(true);
     try {
       const data = newCompanyData(clean, group, fields, values);
-      const id = await addCompany(data, maxCompanyId(companies.rows));
+      const id = await addCompany(data, maxCompanyId(companies.rows), person?.name);
       onAdded(id, clean, group);
     } catch (err) {
       setBusy(false);

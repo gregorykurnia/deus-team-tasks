@@ -7,6 +7,9 @@ export interface PipelineEntry {
   date?: string;
   status?: string;
   pic?: string;
+  contact?: string;
+  addedBy?: string;
+  addedAt?: number; // epoch milliseconds
   sourcing?: string;
   product?: string;
   priority?: string;

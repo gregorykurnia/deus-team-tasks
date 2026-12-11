@@ -1,3 +1,10 @@
+import { jakartaDateTime } from "./dates";
+
+export function csvTimestamp(value: unknown): string {
+  const stamp = jakartaDateTime(value);
+  return stamp ? `${stamp.date} ${stamp.time}` : "";
+}
+
 export function escapeCsvValue(value: unknown): string {
   let text = value == null ? "" : String(value);
   // Text that a spreadsheet would run as a formula is kept as plain text.

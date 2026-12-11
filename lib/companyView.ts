@@ -20,6 +20,7 @@ import {
   type ProductOption,
   type WhereToAct,
 } from "./companies";
+import { addedOnLabel } from "./companyDates";
 import type { PipelineEntry } from "./clientTypes";
 import type { ChoiceOption, CompanyField, CompanySettings, OptionColour } from "./companySettings";
 import { daysBetween, plural, shortDate, todayIso, weekdayDate } from "./dates";
@@ -166,7 +167,7 @@ export function filterValueLabel(value: string): string {
 /* ---------- Sort ---------- */
 
 function naturalDir(key: string): CompanySortDir {
-  return key === "date" ? "desc" : "asc"; // the last action: most recent first
+  return key === "date" || key === "addedAt" ? "desc" : "asc";
 }
 
 export interface SortChoice {
@@ -193,6 +194,7 @@ export function effectiveSort(state: CompanyViewState, fields: CompanyField[]): 
 export function directionLabels(key: string, field: CompanyField | undefined): [string, string] {
   if (key === "company") return ["A to Z", "Z to A"];
   if (key === "date") return ["Longest ago first", "Most recent first"];
+  if (key === "addedAt") return ["Oldest first", "Newest first"];
   if (key === "priority") return ["High first", "Low first"];
   if (key === COMES_BACK) return ["Soonest first", "Latest first"];
   switch (field?.type) {
@@ -389,6 +391,11 @@ export function cellOf(c: PipelineEntry, field: CompanyField, group: CompanyGrou
   const v = c[field.key];
   if (v === undefined || v === null || v === "") return { kind: "empty" };
   const text = String(v);
+  if (field.key === "addedBy") return { kind: "person", label: text };
+  if (field.key === "addedAt") {
+    const label = addedOnLabel(v, today);
+    return label ? { kind: "text", label } : { kind: "empty" };
+  }
   switch (field.type) {
     case "choice":
       // A value that isn't one of the options any more still shows, in grey.

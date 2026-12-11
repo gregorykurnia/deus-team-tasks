@@ -206,8 +206,11 @@ test("E1: confirmed chat saves appear in Prospects and a stale chat cannot overw
       expect(sheetId).toBeDefined();
       const sheetDoc = await readFields("clients", `pipeline/${sheetId}`);
       const chatId = saved.added[index].id;
-      expect(sheetDoc).toMatchObject({ id: Number(sheetId), company: name });
-      expect(await readFields("clients", `pipeline/${chatId}`)).toEqual({ ...sheetDoc, id: chatId, company: entry.company });
+      expect(sheetDoc).toMatchObject({ id: Number(sheetId), company: name, addedAt: expect.any(Number) });
+      expect(sheetDoc).not.toHaveProperty("addedBy");
+      expect(await readFields("clients", `pipeline/${chatId}`)).toEqual({
+        ...sheetDoc, id: chatId, company: entry.company, addedAt: expect.any(Number),
+      });
     }
   });
 

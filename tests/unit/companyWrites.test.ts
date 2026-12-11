@@ -4,7 +4,8 @@ import { terminate } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { clientsDb } from "@/lib/firebaseClients";
 import { companiesById } from "@/lib/kinds";
-import { DEAL_DONE_STATUS } from "@/lib/companies";
+import { DEAL_DONE_STATUS, groupFlags } from "@/lib/companies";
+import { todayIso } from "@/lib/dates";
 import {
   addCompany,
   addTaskKeptInStep,
@@ -15,6 +16,7 @@ import {
   moveCompany,
   parkCompanies,
   parkCompany,
+  qualifyCompany,
   replaceFieldValue,
   saveTaskKeptInStep,
   saveTaskWithUndo,
@@ -174,6 +176,59 @@ describe("changing a company", () => {
     expect(await readFields("clients", "pipeline/1")).not.toHaveProperty("status");
   });
 
+  it("qualifies a lead, then restores all its fields on Undo without changing its task dates", async () => {
+    const c = co(1, {
+      _raw: true, date: "2026-11-20", target: "2026-12-19", pic: "Dewi", cx_123: "Custom value",
+      addedBy: "Maya Chen", addedAt: 1796974320000, contact: "+62 812 5555 1234, maya@juniper.example",
+    });
+    const { id: taskId, ...linkedTask } = task("linked", { linkedClientId: 1, lastActionDate: "2026-11-11", endDate: "2027-01-01" });
+    await seedCompanies([c]);
+    await seedTasks([{ id: taskId, ...linkedTask }]);
+    const active = { ...c, ...groupFlags("active"), status: "Meeting Soon", date: todayIso() };
+
+    const qualified = await qualifyCompany(c);
+    expect(await readFields("clients", "pipeline/1")).toEqual(active);
+    expect(await readFields("tasks", `tasks/${taskId}`)).toEqual(linkedTask);
+    await qualified.undo();
+    expect(await readFields("clients", "pipeline/1")).toEqual(c);
+    expect(await readFields("tasks", `tasks/${taskId}`)).toEqual(linkedTask);
+
+    const fields = { answer: "Not now", reason: "Budget" };
+    const held = await moveCompany(c, "noOrNotNow", fields, []);
+    expect(await readFields("clients", "pipeline/1")).toEqual({ ...c, ...fields, ...groupFlags("noOrNotNow") });
+    await held.undo();
+    expect(await readFields("clients", "pipeline/1")).toEqual(c);
+  });
+
+  it("restores the fields it actually replaced and leaves other saves in place", async () => {
+    const c = co(1, { ...groupFlags("toApproach"), date: "2026-11-20" });
+    const today = "2026-12-11";
+    await seedCompanies([c]);
+    await updateCompany(c, { date: "2026-11-22", status: "To Follow Up" });
+    const first = await qualifyCompany(c, today);
+    await updateCompany(c, { notes: "Newer notes" });
+    await Promise.all([first.undo(), first.undo()]);
+    expect(await readFields("clients", "pipeline/1")).toEqual({ ...c, date: "2026-11-22", status: "To Follow Up", notes: "Newer notes" });
+
+    const second = await qualifyCompany(c, today);
+    await first.undo();
+    expect(await readFields("clients", "pipeline/1")).toMatchObject({ ...groupFlags("active"), date: today });
+    await updateCompany(c, { date: "2026-12-12" });
+    await expect(second.undo()).rejects.toThrow("changed after it was moved");
+    expect(await readFields("clients", "pipeline/1")).toMatchObject({ ...groupFlags("active"), date: "2026-12-12", notes: "Newer notes" });
+  });
+
+  it("qualifies a lead only once when two saves overlap", async () => {
+    const c = co(1, { _raw: true });
+    await seedCompanies([c]);
+    const dates = ["2026-12-11", "2026-12-12"];
+    const results = await Promise.allSettled(dates.map((date) => qualifyCompany(c, date)));
+    const saved = results.findIndex((result) => result.status === "fulfilled");
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results[1 - saved]).toMatchObject({ status: "rejected", reason: { message: "The company is no longer in To approach." } });
+    expect(await readFields("clients", "pipeline/1")).toEqual({ ...c, ...groupFlags("active"), status: "Meeting Soon", date: dates[saved] });
+  });
+
   it("N20: parks a company with its open tasks, brings back only those, and leaving Active ends parking", async () => {
     const c = co(1, { status: "To Follow Up" });
     const tasks = [
@@ -240,6 +295,21 @@ describe("changing a company", () => {
 });
 
 describe("new companies", () => {
+  it("stamps new companies with a creation time and the signed-in name when present", async () => {
+    const now = Date.now();
+    const id = await addCompany({ company: "Juniper Works", ...groupFlags("active") }, 0, "  Maya Chen  ");
+    const saved = await readFields("clients", `pipeline/${id}`);
+    expect(saved).toMatchObject({ addedBy: "Maya Chen", addedAt: expect.any(Number) });
+    expect(Math.abs(Number(saved?.addedAt) - now)).toBeLessThan(1000);
+    for (const name of [undefined, "  "]) {
+      const signedOutAt = Date.now();
+      const signedOutId = await addCompany({ company: "Cedar Supply", ...groupFlags("toApproach") }, id, name);
+      const signedOut = await readFields("clients", `pipeline/${signedOutId}`);
+      expect(signedOut).not.toHaveProperty("addedBy");
+      expect(Math.abs(Number(signedOut?.addedAt) - signedOutAt)).toBeLessThan(1000);
+    }
+  });
+
   it("never hands out the same id twice, even after the highest is deleted", async () => {
     const a = await allocateCompanyId(9);
     const b = await allocateCompanyId(9);

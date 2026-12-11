@@ -3,6 +3,7 @@
 // companyWrites.ts and the screen draws the rest.
 import type { PipelineEntry } from "./clientTypes";
 import { COMPANY_GROUP_LABELS, COMPANY_GROUPS, companyGroup, DEAL_DONE_STATUS, groupFlags, isCompanyParked, NOT_NOW_ANSWER, type CompanyGroup } from "./companies";
+import { addedOnLabel } from "./companyDates";
 import type { ChoiceOption, CompanyField, CompanySettings } from "./companySettingsModel";
 import { addDays, daysBetween, plural, shortDate, todayIso } from "./dates";
 import { GONE_COLD_DAYS } from "./urgency";
@@ -18,6 +19,7 @@ const isEmpty = (v: unknown) => v === undefined || v === null || v === "";
 export function fieldText(c: PipelineEntry, field: Pick<CompanyField, "key" | "type">): string {
   const v = c[field.key];
   if (isEmpty(v)) return "";
+  if (field.key === "addedAt") return addedOnLabel(v, "0000-01-01");
   if (field.type === "date" && typeof v === "string") return shortDate(v, "0000-01-01");
   if (field.type === "number") {
     const n = parseFloat(String(v));

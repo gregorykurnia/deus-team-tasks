@@ -7,6 +7,21 @@ const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "Ju
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+const jakartaClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+export function isTimestamp(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(new Date(value).getTime());
+}
+
+export function jakartaDateTime(value: unknown): { date: string; time: string } | null {
+  if (!isTimestamp(value)) return null;
+  const { year, month, day, hour, minute } = Object.fromEntries(jakartaClock.formatToParts(value).map((part) => [part.type, part.value]));
+  return { date: `${year}-${month}-${day}`, time: `${hour}:${minute}` };
+}
+
 export function isoOf(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");

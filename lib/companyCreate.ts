@@ -33,12 +33,14 @@ export async function retireCompanyId(id: number): Promise<void> {
 }
 
 export async function createCompany(fields: CompanyPatch, knownMaxId: number, onAllocate?: (id: number) => void): Promise<number> {
+  // Keep the stamp fixed across ID and transaction retries so a lost reply can be confirmed.
+  const addedAt = Date.now();
   let floor = knownMaxId;
   for (let attempt = 0; attempt < 5; attempt++) {
     const id = await allocateCompanyId(floor);
     onAllocate?.(id);
     const ref = companyRef(id);
-    const entries = Object.entries({ ...fields, id }).filter(([, value]) => value !== undefined);
+    const entries = Object.entries({ ...fields, id, addedAt }).filter(([, value]) => value !== undefined);
     let attemptedCreate = false;
     const created = await runTransaction(clientsDb, async (tx) => {
       const snap = await tx.get(ref);

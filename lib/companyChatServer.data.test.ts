@@ -6,7 +6,7 @@ import type { PipelineEntry } from "./clientTypes";
 import { companyGroup, DEAL_DONE_STATUS, filterCompanies, groupFlags, NO_VALUE, TEAM_PIC } from "./companies";
 import { applyCompanyChanges, CompanyChangesError, listCompanies, previewCompanyChanges } from "./companyChatServer";
 import { companyRef } from "./companyCreate";
-import { addCompany } from "./companyWrites";
+import { addCompany, qualifyCompany } from "./companyWrites";
 import { USE_EMULATOR } from "./emulator";
 import { companiesCsv } from "./exports";
 import { db } from "./firebase";
@@ -72,8 +72,8 @@ describe("saving companies from chat", () => {
       ],
       alreadyExists: [], notAdded: [], pics: { status: "none" },
     });
-    expect(await storedCompany(41)).toEqual({ ...add[0].data, id: 41 });
-    expect(await storedCompany(42)).toEqual({ ...add[1].data, id: 42 });
+    expect(await storedCompany(41)).toEqual({ ...add[0].data, id: 41, addedAt: expect.any(Number) });
+    expect(await storedCompany(42)).toEqual({ ...add[1].data, id: 42, addedAt: expect.any(Number) });
     const rows = await appCompanies();
     expect(rows.find(({ id }) => id === 41)).toMatchObject({ teamPic: "Maya Chen", type: "Distributor", notes });
     expect(rows.find(({ id }) => id === 41)).not.toHaveProperty("product");
@@ -86,12 +86,13 @@ describe("saving companies from chat", () => {
 
   it("uses the next Jakarta day for the default Active date at 18:00 UTC", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-26T18:00:00Z"));
+    const now = Date.parse("2026-11-26T18:00:00Z");
+    vi.setSystemTime(now);
     const input = { add: [{ company: "Night shift", group: "Active" }] };
     const { add } = await preview(input);
     expect(add[0].data).toMatchObject({ date: "2026-11-27", status: "Meeting Soon" });
     expect((await applyCompanyChanges(input)).added).toEqual([{ id: 1, company: "Night shift", group: "Active" }]);
-    expect(await storedCompany(1)).toEqual({ ...add[0].data, id: 1 });
+    expect(await storedCompany(1)).toEqual({ ...add[0].data, id: 1, addedAt: now });
   });
 
   it("recognizes a repeated add and normalized spelling without reserving another ID", async () => {
@@ -137,14 +138,19 @@ describe("saving companies from chat", () => {
   });
 
   it("recovers the same ID when a create commits and its reply is lost", async () => {
+    const now = Date.parse("2026-12-11T07:32:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
     const input = { add: [{ company: "Just once" }] };
     transactions.mockImplementationOnce(real.runTransaction).mockImplementationOnce(async (database, work, options) => {
       await real.runTransaction(database, work, options);
+      vi.setSystemTime(now + 2000);
       return real.runTransaction(database, work, options);
     });
     expect(await applyCompanyChanges(input)).toMatchObject({ added: [{ id: 1, company: "Just once" }], notAdded: [] });
     expect(await applyCompanyChanges(input)).toMatchObject({ added: [], notAdded: [], alreadyExists: [{ id: 1, company: "Just once" }] });
     expect(await pipeline()).toHaveLength(1);
+    expect(await storedCompany(1)).toEqual({ id: 1, company: "Just once", ...groupFlags("toApproach"), addedAt: now });
     expect(await counter()).toEqual({ next: 2 });
   });
 
@@ -164,6 +170,44 @@ describe("saving companies from chat", () => {
     transactions.mockImplementation(real.runTransaction);
     expect(await applyCompanyChanges(input)).toMatchObject({ added: [{ id: 4, company: "Iris" }], notAdded: [], alreadyExists: [{ id: 1 }, { id: 3 }] });
     expect(await pipeline()).toHaveLength(3);
+  });
+});
+
+describe("retrying app company writes", () => {
+  it("confirms an attributed create with the original timestamp when its reply is lost", async () => {
+    const now = Date.parse("2026-12-11T07:32:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    transactions.mockImplementationOnce(real.runTransaction).mockImplementationOnce(async (database, work, options) => {
+      await real.runTransaction(database, work, options);
+      vi.setSystemTime(now + 2000);
+      return real.runTransaction(database, work, options);
+    });
+    const fields = { company: "Juniper Works", contact: "+62 812 5555 1234", ...groupFlags("toApproach") };
+    expect(await addCompany(fields, 0, "Maya Chen")).toBe(1);
+    expect(await appCompanies()).toEqual([{ ...fields, id: 1, addedBy: "Maya Chen", addedAt: now }]);
+    expect(await counter()).toEqual({ next: 2 });
+  });
+
+  it("leaves a refused qualification available to retry and confirms Undo after a lost reply", async () => {
+    await seedCompanies([prospect]);
+    transactions.mockRejectedValueOnce(new FirebaseError("unavailable", "Refused before commit"));
+    await expect(qualifyCompany(prospect)).rejects.toThrow("Refused before commit");
+    expect(await storedCompany(prospect.id)).toEqual(prospect);
+
+    const date = "2026-12-11";
+    const saved = await qualifyCompany(prospect, date);
+    await expect(qualifyCompany(prospect, "2026-12-12")).rejects.toThrow("no longer in To approach");
+    expect(await storedCompany(prospect.id)).toEqual({ ...prospect, ...groupFlags("active"), status: "Meeting Soon", date });
+
+    transactions.mockImplementationOnce(async (database, work, options) => {
+      await real.runTransaction(database, work, options);
+      throw new FirebaseError("unavailable", "Lost Undo reply");
+    });
+    await expect(saved.undo()).rejects.toThrow("Lost Undo reply");
+    expect(await storedCompany(prospect.id)).toEqual(prospect);
+    await saved.undo();
+    expect(await storedCompany(prospect.id)).toEqual(prospect);
   });
 });
 

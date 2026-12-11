@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { sortCompanies } from "@/lib/companies";
+import { fieldText } from "@/lib/companyEdit";
 import { DEFAULT_COMPANY_SETTINGS } from "@/lib/companySettings";
 import {
   appliedFilters,
@@ -25,6 +26,49 @@ const settings = DEFAULT_COMPANY_SETTINGS;
 const fieldsOf = (g: keyof typeof settings.fields) => settings.fields[g];
 const field = (g: keyof typeof settings.fields, key: string) => fieldsOf(g).find((f) => f.key === key)!;
 const state = (query: string) => parseCompanyView(new URLSearchParams(query));
+
+describe("company creation details", () => {
+  const addedBy = { key: "addedBy", label: "Added by", type: "person", shown: true, own: false } as const;
+  const addedAt = { key: "addedAt", label: "Added on", type: "text", shown: true, own: false } as const;
+  const contact = { key: "contact", label: "Contact details", type: "text", shown: true, own: false } as const;
+  const stamp = Date.parse("2026-12-11T07:32:00Z");
+
+  it("shows the name and Jakarta time, with the year for an older timestamp", () => {
+    const row = co(1, { addedBy: "Maya Chen", addedAt: stamp });
+    const today = "2026-12-11";
+    expect(cellOf(row, addedBy, "toApproach", settings, today)).toEqual({ kind: "person", label: "Maya Chen" });
+    expect(cellOf(row, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec, 14:32" });
+    const older = co(2, { addedAt: Date.parse("2025-12-11T07:32:00Z") });
+    expect(cellOf(older, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec 2025, 14:32" });
+    const midnight = co(3, { addedAt: Date.parse("2026-12-10T17:00:00Z") });
+    expect(cellOf(midnight, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec, 00:00" });
+    expect(fieldText(row, addedAt)).toBe("11 Dec 2026, 14:32");
+  });
+
+  it("keeps legacy and invalid stamps empty and carries the full contact details", () => {
+    expect(cellOf(co(1), addedAt, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
+    expect(cellOf(co(2, { addedAt: Infinity }), addedAt, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
+    expect(cellOf(co(3, { addedBy: "" }), addedBy, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
+    const details = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper";
+    expect(cellOf(co(4, { contact: details, pic: "Maya" }), contact, "toApproach", settings, TODAY)).toEqual({ kind: "text", label: details });
+  });
+
+  it("sorts Added on by time and leaves unstamped companies last in descending ID order", () => {
+    const withFields = { ...settings, fields: { ...settings.fields, toApproach: [addedBy, addedAt, contact] } };
+    const rows = [
+      co(8), co(7, { addedAt: 999 }), co(6, { addedAt: stamp }), co(5, { addedAt: NaN }),
+      co(10), co(9, { addedAt: 0 }), co(4, { addedAt: stamp }),
+    ].map((row) => ({ ...row, _raw: true }));
+    const sortedIds = (query: string) => listCompanies(rows, state(query), withFields).sorted.map((row) => row.id);
+    expect(sortedIds("group=to-approach&sort=addedAt")).toEqual([6, 4, 7, 9, 10, 8, 5]);
+    expect(sortedIds("group=to-approach&sort=addedAt&dir=asc")).toEqual([9, 7, 6, 4, 10, 8, 5]);
+  });
+
+  it("sorts Added by case-insensitively with blank names last", () => {
+    const rows = [co(1, { addedBy: "WILLIAM TAN" }), co(2), co(3, { addedBy: "Maya Chen" }), co(4, { addedBy: "maya chen" }), co(5, { addedBy: "" })];
+    expect(sortCompanies(rows, "addedBy", "asc").map((row) => row.id)).toEqual([3, 4, 1, 2, 5]);
+  });
+});
 
 describe("the view in the address (guide 6.5)", () => {
   it("opens on Active with nothing narrowed", () => {

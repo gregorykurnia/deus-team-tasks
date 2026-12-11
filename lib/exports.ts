@@ -2,6 +2,7 @@
 // downloadCsv in exportCsv.ts turns them into a file.
 import { todayIso } from "./dates";
 import { companyGroup, COMPANY_GROUP_LABELS } from "./companies";
+import { csvTimestamp } from "./exportCsv";
 import { HEADINGS } from "./notes";
 import { companyOf, HEADING_LABELS, likelihoodWord, notesName } from "./notesView";
 import { buildGroups, sectorOf, sectorSpellings, type HistoricalClient } from "./pastClients";
@@ -33,6 +34,7 @@ export function companiesCsv(
       fields.map((f) => {
         if (f.key === "since") return c.date ? idleDays(c.date, today) ?? "" : "";
         const v = c[f.key];
+        if (f.key === "addedAt") return csvTimestamp(v);
         return v === undefined || v === null ? "" : typeof v === "boolean" ? (v ? "Yes" : "No") : v;
       })
     ),

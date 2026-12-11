@@ -1,7 +1,7 @@
 // Company writes from the app. Updates merge only the fields that
 // change (so a company's own fields are never lost), a field set to undefined
 // is cleared, and new ids are never reused.
-import { deleteDoc, deleteField, doc, updateDoc, type UpdateData } from "firebase/firestore";
+import { deleteDoc, deleteField, doc, runTransaction, updateDoc, type UpdateData } from "firebase/firestore";
 import { commitEach, commitInChunks, PartlyCommitted, type BatchOp } from "./batches";
 import { requestAssignNotify } from "./assignNotifyRequests";
 import { requestCalendarContextSync } from "./calendarContextRequests";
@@ -13,7 +13,8 @@ import { clientsDb } from "./firebaseClients";
 import { companyGroup, DEAL_DONE_STATUS, groupFlags, type CompanyGroup } from "./companies";
 import { companyRef, createCompany, retireCompanyId } from "./companyCreate";
 import { companyPatchFrom } from "./companyDates";
-import type { CompanyPatch } from "./companyEdit";
+import { MEETING_SOON, type CompanyPatch } from "./companyEdit";
+import { todayIso } from "./dates";
 import { NOTES } from "./noteWrites";
 import { isParked } from "./parking";
 import { addTask, PartlyChanged, TASKS, toTaskUpdate, withCompletedAt, type Undo } from "./taskWrites";
@@ -38,9 +39,9 @@ function previousValues(current: PipelineEntry, patch: CompanyPatch): CompanyPat
 
 /* ---------- New companies ---------- */
 
-export async function addCompany(fields: CompanyPatch, knownMaxId: number): Promise<number> {
+export async function addCompany(fields: CompanyPatch, knownMaxId: number, addedBy?: string): Promise<number> {
   assertOnline("No connection. The company wasn't added.");
-  return createCompany(fields, knownMaxId, (id) => expectOwnWrite("companies", String(id)));
+  return createCompany({ ...fields, addedBy: addedBy?.trim() || undefined }, knownMaxId, (id) => expectOwnWrite("companies", String(id)));
 }
 
 /* ---------- Changing a company ---------- */
@@ -187,6 +188,41 @@ export async function moveCompany(
   // Its tasks keep their own dates: a company's dates never change a task's (B12).
   const undo = await updateCompany(current, patch);
   return { undo, tasksSwitchKind };
+}
+
+export async function qualifyCompany(current: PipelineEntry, today = todayIso()): Promise<{ undo: Undo }> {
+  assertOnline("No connection. The company wasn't moved to Active.");
+  const ref = companyRef(current.id);
+  const patch = { ...groupFlags("active"), status: MEETING_SOON, date: today };
+  const keys = Object.keys(patch) as (keyof typeof patch)[];
+  const before = await runTransaction(clientsDb, async (tx) => {
+    const stored = (await tx.get(ref)).data() as PipelineEntry | undefined;
+    if (!stored) throw new Error("The company could not be found.");
+    if (companyGroup(stored) !== "toApproach") throw new Error("The company is no longer in To approach.");
+    expectOwnWrite("companies", ref.id);
+    tx.update(ref, toCompanyUpdate(patch));
+    return previousValues(stored, patch);
+  });
+
+  const undoMove = async () => {
+    assertOnline("No connection. The move wasn't undone.");
+    await runTransaction(clientsDb, async (tx) => {
+      const stored = (await tx.get(ref)).data() as PipelineEntry | undefined;
+      if (!stored) throw new Error("The company could not be found.");
+      // A retry can see its own Undo after a lost reply.
+      if (keys.every((key) => stored[key] === before[key])) return;
+      if (keys.some((key) => stored[key] !== patch[key])) throw new Error("The company changed after it was moved to Active.");
+      expectOwnWrite("companies", ref.id);
+      tx.update(ref, toCompanyUpdate(before));
+    });
+  };
+  let undoSave: Promise<void> | undefined;
+  return {
+    undo: () => undoSave ??= undoMove().catch((err: unknown) => {
+      undoSave = undefined;
+      throw err;
+    }),
+  };
 }
 
 /* ---------- Parking (N20) ---------- */
