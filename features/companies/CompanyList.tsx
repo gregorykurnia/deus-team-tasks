@@ -1,7 +1,7 @@
 "use client";
 
 // The list (guide 4.9, 5.7): the head sorts, then one row per company, 100 at a time. The first column (a badge in the
-// group's colour, the name, and the contact or industry under it) stays pinned when the list scrolls sideways. Every shown
+// group's colour, the name, and a contact or industry where needed) stays pinned when the list scrolls sideways. Every shown
 // field is a cell, and every cell is a button that opens its quick editor. The name opens the record, and so does a click
 // anywhere else on the row; ⋯ opens the row menu. On phones the head goes and each row becomes a card with labelled details.
 // Parked companies (N20) get a Comes back column, a ringed pill like a parked task's. While selecting several (Active), a
@@ -143,6 +143,7 @@ function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
 export default function CompanyList(props: CompanyListProps) {
   const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
   const leads = group === "toApproach";
+  const industryColumn = leads && fields.some((field) => field.key === "industry");
   const grid = gridOf(fields, comesBack, leads);
   const scrollPort = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLDivElement>(null);
@@ -218,9 +219,9 @@ export default function CompanyList(props: CompanyListProps) {
           </div>
           <div className={styles.list}>
             {companies.map((c) => {
-              const sub = subline(c, group);
+              const sub = industryColumn ? "" : subline(c, group);
               const arrival = arrivals.get(String(c.id)) ?? "none";
-              const added = justAdded.has(c.id);
+              const added = justAdded.has(c.id) || (leads && arrival === "added");
               return (
                 <article
                   key={c.id}
@@ -251,7 +252,7 @@ export default function CompanyList(props: CompanyListProps) {
                         <p className={styles.meta}>
                           {sub && <Highlight text={sub} query={query} />}
                           {!added && isTagged(arrival) && (
-                            <span className={styles.liveGap}>
+                            <span className={sub ? styles.liveGap : undefined}>
                               <LiveTag />
                             </span>
                           )}

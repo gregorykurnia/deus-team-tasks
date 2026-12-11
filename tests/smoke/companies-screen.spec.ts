@@ -234,7 +234,7 @@ test("L2: the other company groups keep tile counts aligned at every width", { t
   for (const [name, file] of groups) {
     await tile(page, name).click();
     await expect(panel(page, name).getByRole("article").first()).toBeVisible();
-    for (const width of isMobile ? [390] : [1920, 1440, 1024]) {
+    for (const width of isMobile ? [390] : [1920, 1440, 1024, 800]) {
       await page.setViewportSize({ width, height: isMobile ? 844 : 900 });
       const y = await counts.evaluateAll((nodes) => nodes.map((count) => count.getBoundingClientRect().top));
       expect(y[0]).toBeCloseTo(y[1], 0);
@@ -302,6 +302,7 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
 
   const scrollRight = page.getByRole("button", { name: "Scroll columns right" });
   const scrollLeft = page.getByRole("button", { name: "Scroll columns left" });
+  await expect(wrap).toHaveCSS("mask-image", /linear-gradient/);
   const company = first.getByRole("link", { name: LONG_COMPANY }).locator("../../..");
   const nameBeforeScroll = (await company.boundingBox())!;
   const tickBeforeScroll = (await tick(page, LONG_COMPANY).boundingBox())!;
@@ -313,6 +314,7 @@ test("L2: the linked leads list sorts by Jakarta Added on and keeps the first co
   // At the last column, both pinned cells keep their original positions.
   await wrap.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
   await expect(scrollRight).toBeDisabled();
+  await expect(wrap).toHaveCSS("mask-image", "none");
   const edge = (await wrap.boundingBox())!;
   const pinnedName = (await company.boundingBox())!;
   const pinnedTick = (await tick(page, LONG_COMPANY).boundingBox())!;
@@ -632,21 +634,48 @@ test("L3: quick add returns from sign-in, tabs through suggestions and saves onc
 
   await search(page).fill("not a matching name");
   await expect(page).toHaveURL(/q=not\+a\+matching\+name/);
+  const results = panel(page, "To approach").getByRole("status").filter({ hasText: "companies to approach match" });
+  await expect(results).toContainText("0 of 5 companies to approach match");
+  await expect(results).toContainText("Also showing 1 lead just added outside your search.");
+  await expect.poll(() => names(page)).toEqual(["pt Pelita-Foods tbk"]);
+  await expect(row(page, "pt Pelita-Foods tbk").getByText("Retail logistics", { exact: true })).toHaveCount(1);
+  await name.focus();
+  await quickLeadShot(page, "just-added-one-800");
   await name.fill("Zinnia Power");
   await name.press("Enter");
   await expect.poll(() => names(page)).toEqual(["Zinnia Power", "pt Pelita-Foods tbk"]);
+  await expect(results).toContainText("0 of 6 companies to approach match");
+  await expect(results).toContainText("Also showing 2 leads just added outside your search.");
+  await expect(search(page)).toHaveValue("not a matching name");
   await expect(row(page, "Zinnia Power").getByRole("img", { name: `Added by ${TEST_LEAD_PERSON}` })).toBeVisible();
   await expect.poll(addedLeads).toHaveLength(2);
   await expect(page.getByRole("status").filter({ hasText: "Zinnia Power added to To approach" })).toHaveCount(1);
   const tags = page.getByText("Just added", { exact: true });
   await expect(tags).toHaveCount(2);
   for (const tag of await tags.all()) {
-    expect(await tag.evaluate((el) => el.getBoundingClientRect().right <= el.closest("p")!.getBoundingClientRect().right)).toBe(true);
+    const bounds = await tag.evaluate((el) => {
+      const tag = el.getBoundingClientRect();
+      const name = el.closest("article")!.querySelector("[data-row-link]")!.getBoundingClientRect();
+      return { indent: tag.left - name.left, fits: tag.right <= name.right };
+    });
+    expect(bounds.indent).toBeCloseTo(0, 0);
+    expect(bounds.fits).toBe(true);
   }
   const lastAdded = (await rows(page).last().boundingBox())!;
   const navigation = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
   expect(lastAdded.y + lastAdded.height).toBeLessThanOrEqual(navigation.y);
   await quickLeadShot(page, "just-added-tags-800");
+
+  await search(page).fill("pelita");
+  await expect(results).toContainText("1 of 6 companies to approach match");
+  await expect(results).toContainText("Also showing 1 lead just added outside your search.");
+  await expect.poll(() => names(page)).toEqual(["Zinnia Power", "pt Pelita-Foods tbk"]);
+  await results.getByRole("button", { name: "Clear search" }).click();
+  await expect(search(page)).toBeEmpty();
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.getByText(/Also showing/)).toHaveCount(0);
+  await search(page).fill("not a matching name");
+  await expect(page).toHaveURL(/q=not\+a\+matching\+name/);
   await page.reload();
   await expect(panel(page, "To approach").getByText("No companies to approach match")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
@@ -767,6 +796,8 @@ test("L3: phone Add lead requires sign-in and its New company sheet saves the si
   expect(addBox.y + addBox.height).toBeLessThan(first.y);
   expect(first.y).toBeLessThan(nav.y);
   await quickLeadShot(page, "add-lead-settled-390");
+  await search(page).fill("not a matching name");
+  await expect(page.getByRole("heading", { name: "No companies to approach match" })).toBeVisible();
   await add.click();
   const sheet = page.getByRole("dialog", { name: "New company" });
   await expect(sheet).toBeVisible();
@@ -793,6 +824,9 @@ test("L3: phone Add lead requires sign-in and its New company sheet saves the si
   await sheet.getByRole("button", { name: "Add lead", exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(row(page, "Laut Systems").getByText("Just added")).toBeInViewport();
+  await expect(page.getByText("Also showing 1 lead just added outside your search.")).toBeVisible();
+  await expect(row(page, "Laut Systems").getByText("Logistics", { exact: true })).toHaveCount(1);
+  await quickLeadShot(page, "phone-just-added-390");
   await expect(row(page, "Laut Systems").getByRole("img", { name: `Added by ${TEST_LEAD_PERSON}` })).toBeVisible();
   await expect.poll(addedLeads).toEqual([expect.objectContaining({
     company: "Laut Systems", _raw: true, industry: "Logistics", product: "WiFi", pic: "Fara", contact: phoneContact, sourcing: "Workshop",

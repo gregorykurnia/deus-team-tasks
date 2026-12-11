@@ -319,6 +319,8 @@ export default function CompaniesScreen() {
   }) : [];
   const pinnedIds = new Set(pinned.map((company) => company.id));
   const matchingRows = listing?.sorted.filter((company) => !pinnedIds.has(company.id)) ?? [];
+  // Matching leads are already counted in the results, even when they appear at the top.
+  const pinnedOutsideResults = pinned.length - ((listing?.sorted.length ?? 0) - matchingRows.length);
   const shownRows = [...pinned, ...matchingRows.slice(0, limit)];
   const hidden = Math.max(0, matchingRows.length - limit);
   const listIds = useMemo(() => (listing ? listing.sorted.map((c) => String(c.id)) : []), [listing]);
@@ -361,6 +363,8 @@ export default function CompaniesScreen() {
   const look = lookOf(state.group);
   const total = companies.rows.length;
   const filtered = filtersOn(state, fields);
+  const withFilters = narrowedBeyondSearch(state, fields);
+  const clearLabel = state.q.trim() && !withFilters ? "Clear search" : "Clear filters";
 
   const searchField = <SearchField label="Search companies" value={typed} onChange={onSearch} placeholder="Name, contact, source, product" />;
 
@@ -426,14 +430,13 @@ export default function CompaniesScreen() {
         </EmptyState>
       );
     } else {
-      const withFilters = narrowedBeyondSearch(state, fields);
       const [, many] = look.noun;
       body = (
         <EmptyState
           icon="search"
           title={`No ${many} match`}
           actions={
-            <Button onClick={() => update(clearedFilters)}>{state.q.trim() && !withFilters ? "Clear search" : "Clear filters"}</Button>
+            <Button onClick={() => update(clearedFilters)}>{clearLabel}</Button>
           }
         >
           {state.q.trim()
@@ -469,8 +472,13 @@ export default function CompaniesScreen() {
               <>
                 <b>{listing.sorted.length.toLocaleString("en-GB")}</b> of {countNoun(state.group, listing.scoped.length, state.parked)} match
                 <button type="button" className={styles.linkButton} onClick={() => update(clearedFilters)}>
-                  Clear filters
+                  {clearLabel}
                 </button>
+                {pinnedOutsideResults > 0 && (
+                  <span className={styles.resultNote}>
+                    Also showing {pinnedOutsideResults.toLocaleString("en-GB")} {pinnedOutsideResults === 1 ? "lead" : "leads"} just added outside {withFilters ? "these filters" : "your search"}.
+                  </span>
+                )}
               </>
             ) : (
               <b>{countNoun(state.group, listing.sorted.length, state.parked)}</b>

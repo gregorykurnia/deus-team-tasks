@@ -386,6 +386,11 @@ button.leadButton[aria-busy="true"] {
   color: var(--ink-2);
 }
 
+.resultNote {
+  display: block;
+  margin-top: 3px;
+}
+
 .listTop {
   display: flex;
   align-items: center;
@@ -598,7 +603,7 @@ button.leadButton[aria-busy="true"] {
   }
 
   .wrap[data-more-right] {
-    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
   }
 
   .leads .title {
