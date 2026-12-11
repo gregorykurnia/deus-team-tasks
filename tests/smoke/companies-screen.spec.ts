@@ -217,7 +217,7 @@ test("5.13: on a phone the tiles go two by two and each company is a card with l
 const LEADS_URL = "/companies?group=to-approach";
 const LONG_COMPANY = "Nusantara Integrated Retail and Logistics Holdings";
 const LONG_NAME = "Alexandra Natasha Prameswari Tan";
-const CONTACT_DETAILS = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper";
+const CONTACT_DETAILS = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper. Available weekdays from 09:00 to 17:00 Jakarta time.";
 const leadNames = [LONG_COMPANY, "Borneo Retail", "Citra Mart", "Legacy Holdings"];
 
 async function seedLeads(page: Page, freeze = true) {
@@ -388,6 +388,41 @@ test("L2: phone lead cards show complete names, a qualification tick and the las
   const group = (await fields.getByRole("button", { name: "To approach", exact: true }).boundingBox())!;
   expect(group.x + group.width).toBeLessThanOrEqual(390);
   await leadShot(page, "fields-390");
+});
+
+test("1.F1: phone lead values wrap, with only Contact details clamped", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Uses the phone project");
+  await seedLeads(page);
+  const first = row(page, LONG_COMPANY);
+  const contact = first.getByText(CONTACT_DETAILS, { exact: true });
+  const details = first.locator("[data-lead-column]:visible");
+  await expect(leadCell(page, LONG_COMPANY, "Desired product")).toContainText("Warehouse analytics");
+  await expect(contact).toBeVisible();
+  await page.evaluate(async () => { await document.fonts.ready; });
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await first.evaluate((card) => card.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: `test-results/1.F1/lead-card-${width}.png`, animations: "disabled" });
+    const layout = await details.evaluateAll((cells) => cells.map((cell) => {
+      const value = cell.lastElementChild!;
+      const clipped = [value, ...value.querySelectorAll("*")].some((part) =>
+        part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight);
+      const { height } = cell.getBoundingClientRect();
+      const { top, bottom } = getComputedStyle(cell, "::after");
+      return { label: cell.firstElementChild!.textContent!.trim(), clipped, height, top, bottom };
+    }));
+    expect(layout.filter(({ clipped }) => clipped).map(({ label }) => label)).toEqual(["Contact details"]);
+    expect(layout.filter(({ height, top, bottom }) => height < 32 || top !== "-4px" || bottom !== "-4px")).toEqual([]);
+    await expect(contact).toHaveCSS("-webkit-line-clamp", "2");
+    expect(await contact.evaluate((value) =>
+      value.clientHeight / parseFloat(getComputedStyle(value).lineHeight))).toBeCloseTo(2, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+
+  await expect(row(page, "Legacy Holdings").locator("button[data-sheet-field]:visible")).toHaveCount(0);
+  await leadCell(page, LONG_COMPANY, "Contact details").tap();
+  await expect(leadText(page, "Contact details")).toHaveValue(CONTACT_DETAILS);
 });
 
 test("L2: a Fields move keeps its place on the linked list after reload", async ({ page }) => {

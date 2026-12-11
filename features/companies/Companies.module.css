@@ -1046,6 +1046,19 @@ button.leadButton[aria-busy="true"] {
     overflow-wrap: anywhere;
   }
 
+  .leads .row {
+    padding-inline: 12px;
+  }
+
+  /* Only the title needs clearance for the avatar and row menu. */
+  .leads .row .name {
+    padding-inline: 50px 32px;
+  }
+
+  .leads .qualified {
+    margin-inline-start: 50px;
+  }
+
   .qualified {
     min-height: 44px;
     padding-inline: 8px 4px;
@@ -1092,6 +1105,36 @@ button.leadButton[aria-busy="true"] {
     content: "";
     position: absolute;
     inset: -4px 0;
+  }
+
+  .leads .row > .cell {
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  .leads .cell > span,
+  .leads .cell .chips > span,
+  .leads .cell .teamPic > span:last-child {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .leads .cell .tx {
+    display: block;
+  }
+
+  .leads .cell[data-sheet-field="contact"] {
+    flex-basis: 100%;
+    row-gap: 2px;
+  }
+
+  .leads .cell[data-sheet-field="contact"] .tx {
+    display: -webkit-box;
+    flex-basis: 100%;
+    line-height: 1.45;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
 
   .rowMenu {
