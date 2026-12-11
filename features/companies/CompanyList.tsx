@@ -26,6 +26,7 @@ import OptionChip from "@/ui/OptionChip";
 import SelectBox from "@/ui/SelectBox";
 import Pill from "@/ui/Pill";
 import { LiveTag } from "@/ui/Tag";
+import { sheetStartCharacter } from "./sheetEditing";
 import styles from "./Companies.module.css";
 
 const num = (n: number) => n.toLocaleString("en-GB");
@@ -46,6 +47,7 @@ interface CompanyListProps {
   onMore: () => void;
   recordHref: (id: number) => string; // opens the company record over the list
   onEdit: (anchor: HTMLElement, company: PipelineEntry, field: CompanyField) => void;
+  onEditLead: (anchor: HTMLElement, company: PipelineEntry, field: CompanyField, initialText?: string) => void;
   onRowMenu: (anchor: HTMLElement, company: PipelineEntry) => void;
   onQualify: (company: PipelineEntry) => void;
   canQualify: boolean;
@@ -58,6 +60,18 @@ interface CompanyListProps {
 function openFromRow(e: MouseEvent<HTMLElement>) {
   if (!(e.target instanceof Element) || e.target.closest("a, button, input, [data-readonly]")) return;
   e.currentTarget.querySelector<HTMLAnchorElement>("a[data-row-link]")?.click();
+}
+
+export function revealLeadCell(cell: HTMLElement) {
+  cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const port = cell.closest<HTMLElement>(`.${styles.wrap}`);
+  const pinned = cell.parentElement?.querySelector(`.${styles.qualified}`);
+  if (!port || !pinned || getComputedStyle(pinned).position !== "sticky") return;
+  const { left, right } = cell.getBoundingClientRect();
+  const visibleLeft = pinned.getBoundingClientRect().right + 12; // the pinned column's fading edge
+  const visibleRight = port.getBoundingClientRect().right - 36; // the scrollport's fading edge
+  if (left < visibleLeft) port.scrollLeft += left - visibleLeft;
+  else if (right > visibleRight) port.scrollLeft += Math.min(right - visibleRight, left - visibleLeft);
 }
 
 // coldIcon: a last action that has gone cold carries the snowflake (the record shows it; the list keeps just the words).
@@ -141,7 +155,7 @@ function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
 }
 
 export default function CompanyList(props: CompanyListProps) {
-  const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
+  const { summary, companies, justAdded, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onEditLead, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
   const leads = group === "toApproach";
   const industryColumn = leads && fields.some((field) => field.key === "industry");
   const grid = gridOf(fields, comesBack, leads);
@@ -288,7 +302,14 @@ export default function CompanyList(props: CompanyListProps) {
                         type="button"
                         className={classes.filter(Boolean).join(" ")}
                         aria-label={`${f.label}: ${cellWords(cell)}. Change`}
-                        onClick={(e) => onEdit(e.currentTarget, c, f)}
+                        data-sheet-field={leads ? f.key : undefined}
+                        onClick={(e) => (leads ? onEditLead : onEdit)(e.currentTarget, c, f)}
+                        onKeyDown={leads && (f.type === "text" || f.type === "long") ? (e) => {
+                          const character = sheetStartCharacter(e.nativeEvent);
+                          if (character === undefined || e.defaultPrevented) return;
+                          e.preventDefault();
+                          onEditLead(e.currentTarget, c, f, character);
+                        } : undefined}
                       >
                         <span className={styles.lbl} aria-hidden="true">
                           {f.label}

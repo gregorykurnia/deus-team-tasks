@@ -5,6 +5,7 @@ import { test, expect } from "./fixtures";
 import { company, isoDay, seedCompanies, settledOnline, stored, storedById } from "./data";
 import { seed } from "../support/emulator";
 import { addDays, jakartaDateTime, shortDate, weekdayDate } from "../../lib/dates";
+import { DEFAULT_COMPANY_SETTINGS } from "../../lib/companySettingsModel";
 
 test.use({ timezoneId: "UTC" });
 
@@ -17,6 +18,10 @@ const rows = (page: Page) => page.getByRole("article");
 const row = (page: Page, name: string) => page.getByRole("article", { name });
 // The companies listed, in order.
 const names = (page: Page) => rows(page).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+const leadCell = (page: Page, company: string, field: string) => row(page, company).getByRole("button", { name: new RegExp(`^${field}: .*\\. Change$`) });
+const leadEditor = (page: Page, field: string) => page.getByRole("dialog", { name: field, exact: true });
+const leadText = (page: Page, field: string) => leadEditor(page, field).getByRole("textbox", { name: field, exact: true });
+const editToast = (page: Page) => page.locator("[data-toast-stack]");
 
 async function seedAll() {
   await seedCompanies([
@@ -831,4 +836,316 @@ test("L3: phone Add lead requires sign-in and its New company sheet saves the si
   await expect.poll(addedLeads).toEqual([expect.objectContaining({
     company: "Laut Systems", _raw: true, industry: "Logistics", product: "WiFi", pic: "Fara", contact: phoneContact, sourcing: "Workshop",
   })]);
+});
+
+test("L4: Tab saves a lead across the row, keeps its position until close, and offers Undo for the latest save", async ({ page }) => {
+  await seedLeads(page);
+  await seedCompanies([company(3, { company: "Borneo Retail", _raw: true, status: "", industry: "Wholesale" })]);
+  await page.goto(`${LEADS_URL}&sort=industry&dir=asc`);
+  const industry = leadCell(page, LONG_COMPANY, "Industry");
+  const saved = () => storedById("clients", "pipeline", 4);
+  await expect(industry).toBeVisible();
+  const before = await names(page);
+  expect(before.indexOf(LONG_COMPANY)).toBeLessThan(before.indexOf("Borneo Retail"));
+  await industry.click();
+  await expect(leadText(page, "Industry")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(industry).toBeFocused();
+  await expect(editToast(page)).toBeEmpty();
+
+  await industry.click();
+  await leadText(page, "Industry").fill("Zoology");
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Desired product")).toBeFocused();
+  await expect.poll(() => names(page)).toEqual(before);
+  expect((await saved())?.industry).toBe("Zoology");
+  await expect(editToast(page)).toHaveText("Industry updatedUndo");
+
+  const long = "Metered inventory and shipment reporting ".repeat(12).trim();
+  await leadText(page, "Desired product").fill(long);
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Contact person")).toBeFocused();
+  await expect(editToast(page)).toHaveText("Desired product updatedUndo");
+  await leadText(page, "Contact person").fill("   ");
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Contact details")).toBeFocused();
+  await expect(editToast(page)).toHaveText("Contact person clearedUndo");
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Lead source")).toBeFocused();
+  await expect(editToast(page)).toHaveText("Contact person clearedUndo");
+  expect(await saved()).toMatchObject({ industry: "Zoology", product: long, contact: CONTACT_DETAILS });
+  expect((await saved())?.pic).toBeUndefined();
+
+  await leadText(page, "Lead source").fill("Discard this draft");
+  await page.keyboard.press("Escape");
+  await expect(leadCell(page, LONG_COMPANY, "Lead source")).toBeFocused();
+  await expect.poll(async () => {
+    const order = await names(page);
+    return order.indexOf(LONG_COMPANY) > order.indexOf("Borneo Retail");
+  }).toBe(true);
+  expect((await saved())?.sourcing).toBe("Partner referral");
+  await editToast(page).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(saved).toMatchObject({ pic: "Rina Putri", industry: "Zoology", product: long });
+  await page.reload();
+  await expect(leadCell(page, LONG_COMPANY, "Desired product")).toHaveAccessibleName(`Desired product: ${long}. Change`);
+});
+
+test("L4: movement follows Fields through choices and dates and saves at both row ends", async ({ page }) => {
+  const defaults = DEFAULT_COMPANY_SETTINGS.fields.toApproach;
+  const type = defaults.find((field) => field.key === "type")!;
+  await seed("tasks", "settings", [{ id: "companies", toApproachLayout: "leads-1", fields: {
+    toApproach: defaults.filter((field) => field.key !== "type").flatMap((field) => field.key === "priority" ? [field, type] : [field]),
+  } }]);
+  await seedLeads(page);
+  const saved = () => storedById("clients", "pipeline", 4);
+  const priority = leadCell(page, LONG_COMPANY, "Priority");
+  const notes = leadCell(page, LONG_COMPANY, "Notes");
+  await priority.click();
+  await expect(page.getByRole("menuitemradio", { name: "High" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("menu", { name: "Type" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await filter(page, "Fields").click();
+  const fields = page.getByRole("dialog", { name: "Fields" });
+  const showType = fields.getByRole("button", { name: "Show Type in the To approach list" });
+  await showType.click();
+  await expect(showType).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(leadCell(page, LONG_COMPANY, "Type")).toHaveCount(0);
+
+  await priority.click();
+  await page.keyboard.press("Tab");
+  const date = leadEditor(page, "Planned outreach").getByLabel("Planned outreach");
+  await expect(date).toBeFocused();
+  await expect(editToast(page).getByText("Priority updated")).toHaveCount(0);
+  await date.fill("2027-04-12");
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Notes")).toBeFocused();
+  await leadText(page, "Notes").fill("Last cell saved with Tab");
+  await page.keyboard.press("Tab");
+  await expect(notes).toBeFocused();
+  await expect.poll(saved).toMatchObject({ priority: "High", type: "Client", reach: "2027-04-12", notes: "Last cell saved with Tab" });
+
+  await leadCell(page, LONG_COMPANY, "Desired product").click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(leadText(page, "Industry")).toBeFocused();
+  await leadText(page, "Industry").fill("Airport logistics");
+  await page.keyboard.press("Shift+Tab");
+  await expect(leadCell(page, LONG_COMPANY, "Industry")).toBeFocused();
+  await expect.poll(saved).toMatchObject({ industry: "Airport logistics" });
+});
+
+test("L4: focused lead text cells take the typed character and other keyboard targets keep their own behavior", async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedLeads(page, false);
+  await seedCompanies([company(40, { company: "Active example", product: "POS", industry: "Food service" })]);
+  await signInForLeads(page);
+  const industry = leadCell(page, LONG_COMPANY, "Industry");
+  // Start at the last focusable metadata cell and reach Industry by keyboard.
+  await row(page, LONG_COMPANY).getByRole("img", { name: `Added by ${LONG_NAME}` }).focus();
+  await page.keyboard.press("Tab");
+  await expect(industry).toBeFocused();
+  for (const shortcut of ["Control+c", "Meta+k", "Alt+p"]) {
+    await page.keyboard.press(shortcut);
+    await expect(leadEditor(page, "Industry")).toHaveCount(0);
+  }
+  for (const character of ["P", "+"]) {
+    await industry.focus();
+    await page.keyboard.type(character);
+    await expect(leadText(page, "Industry")).toBeFocused();
+    await expect(leadText(page, "Industry")).toHaveValue(character);
+    await page.keyboard.type("art");
+    await expect(leadText(page, "Industry")).toHaveValue(`${character}art`);
+    await page.keyboard.press("Escape");
+    await expect(industry).toBeFocused();
+  }
+  await expect(industry).toHaveAccessibleName("Industry: Retail logistics. Change");
+  await leadCompany(page).pressSequentially("P+");
+  await expect(leadCompany(page)).toHaveValue("P+");
+  await expect(leadEditor(page, "Industry")).toHaveCount(0);
+  await search(page).pressSequentially("Nusantara");
+  await expect(search(page)).toHaveValue("Nusantara");
+  await expect(leadEditor(page, "Industry")).toHaveCount(0);
+  await search(page).fill("");
+  await tick(page, "Borneo Retail").focus();
+  await page.keyboard.press("Space");
+  await expect(editToast(page).getByText("Moved to Active")).toBeVisible();
+  await expect(leadEditor(page, "Industry")).toHaveCount(0);
+
+  await tile(page, "Active").click();
+  const product = leadCell(page, "Active example", "Products");
+  await product.focus();
+  await page.keyboard.type("P");
+  await expect(leadEditor(page, "Products")).toHaveCount(0);
+  await product.click();
+  await leadText(page, "Products").fill("Unsaved Active value");
+  await page.keyboard.press("Tab");
+  await expect(leadEditor(page, "Products").getByRole("button", { name: "Clear" })).toBeFocused();
+  expect((await storedById("clients", "pipeline", 40))?.product).toBe("POS");
+});
+
+test("L4: an offline Tab keeps the draft and retries on the same cell", async ({ page, context }) => {
+  await seedLeads(page);
+  await settledOnline(page);
+  await leadCell(page, LONG_COMPANY, "Industry").click();
+  const draft = leadText(page, "Industry");
+  await draft.fill("Offline draft");
+  await context.setOffline(true);
+  await page.keyboard.press("Tab");
+  await expect(editToast(page)).toHaveText("No connection. The change wasn't saved.");
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("Offline draft");
+  await expect(leadEditor(page, "Desired product")).toHaveCount(0);
+  expect((await storedById("clients", "pipeline", 4))?.industry).toBe("Retail logistics");
+  await context.setOffline(false);
+  await settledOnline(page);
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Desired product")).toBeFocused();
+  await expect(editToast(page)).toHaveText("Industry updatedUndo");
+  expect((await storedById("clients", "pipeline", 4))?.industry).toBe("Offline draft");
+});
+
+test("L4: repeated Tab and reopening a saving cell cannot send another write or steal focus", async ({ page }) => {
+  await seedLeads(page);
+  await settledOnline(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let writes = 0;
+  await page.route(/127\.0\.0\.1:8180\/.*\/Write\/channel/, async (route) => {
+    if (route.request().postData()?.includes("SlowIndustry")) {
+      writes += 1;
+      await gate;
+    }
+    await route.continue();
+  });
+  const industry = leadCell(page, LONG_COMPANY, "Industry");
+  try {
+    await industry.click();
+    await leadText(page, "Industry").fill("SlowIndustry");
+    await page.keyboard.press("Tab");
+    await expect.poll(() => writes).toBe(1);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(leadText(page, "Industry")).toHaveAttribute("readonly", "");
+    await expect(editToast(page)).toBeEmpty();
+    await page.keyboard.press("Escape");
+    await industry.click();
+    await leadText(page, "Industry").fill("NewerIndustry");
+    await page.keyboard.press("Tab");
+    await expect(leadText(page, "Industry")).toHaveValue("NewerIndustry");
+    await expect(leadEditor(page, "Desired product")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(editToast(page)).toHaveText("Industry updatedUndo");
+  await expect(leadText(page, "Industry")).toBeFocused();
+  expect(writes).toBe(1);
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Desired product")).toBeFocused();
+  expect((await storedById("clients", "pipeline", 4))?.industry).toBe("NewerIndustry");
+});
+
+const sheetShot = (page: Page, name: string) => page.screenshot({
+  path: `test-results/L4/${name}.png`,
+  animations: "disabled",
+  style: "nextjs-portal { display: none !important; }",
+});
+
+async function checkSheetEditor(page: Page, editor: Locator, anchor: Locator, company: string, table: boolean) {
+  await expect(editor).toBeInViewport({ ratio: 1 });
+  await expect(anchor).toBeInViewport({ ratio: 1 });
+  if (table) {
+    const pin = (await tick(page, company).locator("..").boundingBox())!;
+    expect((await anchor.boundingBox())!.x).toBeGreaterThanOrEqual(pin.x + pin.width);
+  }
+  await expect.poll(async () => {
+    const pop = (await editor.boundingBox())!;
+    const cell = (await anchor.boundingBox())!;
+    const stack = (await editToast(page).boundingBox())!;
+    const separated = (a: typeof pop, b: typeof pop) => a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1 ||
+      a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1;
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    const bar = page.viewportSize()!.width <= 900 ? await nav.boundingBox() : null;
+    return separated(pop, cell) && (!stack.height || (separated(pop, stack) && separated(cell, stack))) && (!bar || separated(pop, bar));
+  }).toBe(true);
+}
+
+async function checkLastCardAboveBars(page: Page) {
+  const last = rows(page).last();
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(async () => {
+    const card = (await last.boundingBox())!;
+    const toast = (await editToast(page).boundingBox())!;
+    const nav = (await navigation.boundingBox())!;
+    return Math.min(toast.y, nav.y) - card.y - card.height;
+  }).toBeGreaterThanOrEqual(0);
+}
+
+test("L4 look: Tab reveals the right-hand editor and Shift+Tab brings back the first cell beside the pinned columns", async ({ page }) => {
+  await seedLeads(page);
+  await expect(leadCell(page, LONG_COMPANY, "Industry")).toBeVisible();
+  for (const width of [1920, 1440, 1024, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    const company = LONG_COMPANY;
+    if (width === 1440) {
+      await leadCell(page, company, "Notes").click();
+      await expect(leadText(page, "Notes")).toBeFocused();
+      await sheetShot(page, "pointer-baseline-1440");
+      await page.keyboard.press("Escape");
+    }
+    await leadCell(page, company, "Planned outreach").click();
+    await leadEditor(page, "Planned outreach").getByLabel("Planned outreach").fill(`2027-06-${String(Math.floor(width / 80)).padStart(2, "0")}`);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("menu", { name: "Type" })).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(leadText(page, "Notes")).toBeFocused();
+    await expect(editToast(page)).toHaveText("Planned outreach updatedUndo");
+    if (width === 800) await checkLastCardAboveBars(page);
+    await checkSheetEditor(page, leadEditor(page, "Notes"), leadCell(page, company, "Notes"), company, true);
+    await page.mouse.move(0, 0);
+    await sheetShot(page, `tab-right-${width}`);
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("menu", { name: "Type" })).toBeVisible();
+    await page.keyboard.press("Shift+Tab");
+    await expect(leadEditor(page, "Planned outreach")).toBeVisible();
+    for (const label of ["Priority", "PIC", "Lead source", "Contact details", "Contact person", "Desired product", "Industry"]) {
+      await page.keyboard.press("Shift+Tab");
+      await expect(page.getByRole(label === "Priority" || label === "PIC" ? "menu" : "dialog", { name: label, exact: true })).toBeVisible();
+    }
+    if (width === 800) await checkLastCardAboveBars(page);
+    await checkSheetEditor(page, leadEditor(page, "Industry"), leadCell(page, company, "Industry"), company, true);
+    await sheetShot(page, `shift-first-${width}`);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("L4 look: phone editors stay above navigation on the first and last lead", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Uses the phone project");
+  await seedLeads(page);
+  const last = "Borneo Retail";
+  await seedCompanies(Array.from({ length: 13 }, (_, i) => company(50 + i, {
+    company: `Sheet lead ${String(i + 1).padStart(2, "0")}`, _raw: true, status: "", industry: "Telecommunications", product: "Office network",
+  })));
+  await seedCompanies([company(3, { company: last, _raw: true, status: "", industry: "Food service", product: "Point of sale" })]);
+  await page.goto(`${LEADS_URL}&sort=company&dir=desc`);
+  const first = "Sheet lead 13";
+  await leadCell(page, first, "Industry").tap();
+  await leadText(page, "Industry").fill("Telecom infrastructure");
+  await page.keyboard.press("Tab");
+  await expect(leadText(page, "Desired product")).toBeFocused();
+  await checkSheetEditor(page, leadEditor(page, "Desired product"), leadCell(page, first, "Desired product"), first, false);
+  await sheetShot(page, "phone-first-390");
+  await page.keyboard.press("Escape");
+  await expect(leadEditor(page, "Desired product")).toHaveCount(0);
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const anchor = leadCell(page, last, "Desired product");
+  await anchor.tap();
+  await expect(leadText(page, "Desired product")).toBeFocused();
+  await expect(editToast(page)).toHaveText("Industry updatedUndo");
+  await checkSheetEditor(page, leadEditor(page, "Desired product"), anchor, last, false);
+  await checkLastCardAboveBars(page);
+  await checkSheetEditor(page, leadEditor(page, "Desired product"), anchor, last, false);
+  await sheetShot(page, "phone-last-390");
 });

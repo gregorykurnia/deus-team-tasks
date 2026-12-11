@@ -247,6 +247,11 @@
   box-shadow: var(--shadow);
 }
 
+/* Leave room at the end of To approach for a save toast while a cell is open. */
+:global(body:has([data-toast-stack]:not(:empty))) .panel[data-lead-editing] {
+  margin-bottom: 4rem;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

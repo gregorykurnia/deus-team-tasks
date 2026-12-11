@@ -15,7 +15,7 @@ import { failureMessage } from "@/lib/connection";
 import { plural, weekdayDate } from "@/lib/dates";
 import { putBackDone, setTasksDone, type Undo } from "@/lib/taskWrites";
 import type { Task } from "@/lib/types";
-import { useToast } from "@/ui/Toaster";
+import { useToast, type ToastOptions } from "@/ui/Toaster";
 
 export const FOLLOW_UP_FAILED = "Couldn’t create the follow-up task. Check your connection and try again.";
 
@@ -28,6 +28,7 @@ export function useCompanyActions() {
   const byId = useCompaniesById();
   const qualificationSaves = useRef(new Set<number>());
   const qualificationErrors = useRef(new Map<number, number>());
+  const sheetEdits = useRef({ pending: new Set<string>(), started: 0, announced: 0, toast: undefined as number | undefined });
   const [qualifying, setQualifying] = useState<ReadonlySet<number>>(() => new Set());
 
   // A toast's Undo or Try again runs later: it reads the data as it is then, not as it was when the toast appeared.
@@ -79,19 +80,36 @@ export function useCompanyActions() {
 
   // One field changed from a quick editor. Deal done as an Active company's status moves it to Deal done. Says whether it
   // was saved, so the editor can stay open with what was typed when it wasn't.
+  const isSheetFieldSaving = useCallback((id: number, field: string) => sheetEdits.current.pending.has(`${id}:${field}`), []);
   const setValue = useCallback(
-    async (c: PipelineEntry, field: Pick<CompanyField, "key" | "label">, value: FieldValue): Promise<boolean> => {
+    async (c: PipelineEntry, field: Pick<CompanyField, "key" | "label">, value: FieldValue, sheet = false): Promise<boolean> => {
+      const edits = sheetEdits.current;
+      const key = `${c.id}:${field.key}`;
+      if (edits.pending.has(key)) return false;
+      const attempt = sheet ? ++edits.started : 0;
+      if (sheet) edits.pending.add(key);
+      function notify(message: string, options: ToastOptions) {
+        if (!sheet) {
+          toast(message, options);
+        } else if (attempt > edits.announced) {
+          if (edits.toast !== undefined) toast.dismiss(edits.toast);
+          edits.announced = attempt;
+          edits.toast = toast(message, options);
+        }
+      }
       try {
         if (movesToDealDone(c, field.key, value)) {
           await move(c, "dealDone", {});
           return true;
         }
         const undo = await updateCompany(c, { [field.key]: value });
-        toast(changeMessage(field.label, value === undefined), { action: "Undo", onAction: undoing(undo) });
+        notify(changeMessage(field.label, value === undefined), { action: "Undo", onAction: undoing(undo) });
         return true;
       } catch (err) {
-        toast(failureMessage(err, `${field.label} couldn't be saved. Check your connection and try again.`), { error: true });
+        notify(failureMessage(err, `${field.label} couldn't be saved. Check your connection and try again.`), { error: true });
         return false;
+      } finally {
+        if (sheet) edits.pending.delete(key);
       }
     },
     [move, toast, undoing]
@@ -182,8 +200,8 @@ export function useCompanyActions() {
   );
 
   return useMemo(
-    () => ({ setValue, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver }),
-    [setValue, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver]
+    () => ({ setValue, isSheetFieldSaving, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver }),
+    [setValue, isSheetFieldSaving, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver]
   );
 }
 

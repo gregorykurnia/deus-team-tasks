@@ -43,6 +43,14 @@ describe("placeMenu", () => {
     expect(p.top + menu.height).toBe(560 - 8);
   });
 
+  it("keeps an editor above a toast in its column even when the anchor is lower", () => {
+    const bottomObstacle = button(450, 600, 160, 48);
+    const overToast = placeMenu(button(480, 615), menu, viewport, { bottomObstacle });
+    const besideToast = placeMenu(button(100, 435), menu, viewport, { bottomObstacle });
+    expect(overToast.top + menu.height).toBe(bottomObstacle.top - 8);
+    expect(besideToast.top).toBe(479);
+  });
+
   it("stays 12px inside on both sides when the menu is wider than the window", () => {
     expect(placeMenu(button(100, 100), { width: 400, height: 200 }, { width: 390, height: 844 }).left).toBe(12);
   });

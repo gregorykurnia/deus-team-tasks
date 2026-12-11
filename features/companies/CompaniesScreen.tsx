@@ -69,7 +69,7 @@ import ParkMenu from "@/features/tasks/ParkMenu";
 import { useToday } from "@/ui/useToday";
 import CellEditor from "./CellEditor";
 import CompanyFilters from "./CompanyFilters";
-import CompanyList from "./CompanyList";
+import CompanyList, { revealLeadCell } from "./CompanyList";
 import CompanyRecord from "./CompanyRecord";
 import ExportDialog from "./ExportDialog";
 import FieldsSheet from "./FieldsSheet";
@@ -84,6 +84,7 @@ import { hasAnyLayer } from "@/ui/overlayStack";
 import CompanySelectionBar from "./CompanySelectionBar";
 import { COMPANY_PARK_MENU, notesLink, useCompanyActions } from "./useCompanyActions";
 import { useTeamNames } from "./useTeamNames";
+import { holdLeadRow } from "./sheetEditing";
 import WhereToAct from "./WhereToAct";
 import styles from "./Companies.module.css";
 
@@ -91,6 +92,13 @@ const TABLET_AND_SMALLER = "(max-width: 900px)";
 const SEARCH_DELAY_MS = 180;
 
 type EditField = Pick<CompanyField, "key" | "label" | "type">;
+type EditingCell = {
+  id: number;
+  anchor: { current: HTMLElement };
+  company: PipelineEntry;
+  field: EditField;
+  sheet?: { view: string; row: number; initialText?: string };
+};
 const NAME_FIELD: EditField = { key: "company", label: "Company name", type: "text" };
 
 export default function CompaniesScreen() {
@@ -113,6 +121,7 @@ export default function CompaniesScreen() {
   const state = useMemo(() => parseCompanyView(search), [search]);
   const fields = groupFields(settings, state.group);
   const shown = shownFields(settings, state.group);
+  const viewKey = viewParams(state).toString();
   const leadFields = useMemo(() => leadDetailFields(settings), [settings]);
 
   // The view is written to the address in place, so Back leaves the screen rather than stepping through filters.
@@ -169,9 +178,15 @@ export default function CompaniesScreen() {
 
   // What's open over the list. Each holds the company as it was when opened, so a dialog doesn't vanish mid-way if the
   // company changes or goes; editors read the live company.
-  const editAnchor = useRef<HTMLElement | null>(null);
   const menuAnchor = useRef<HTMLElement | null>(null);
-  const [editing, setEditing] = useState<{ company: PipelineEntry; field: EditField } | null>(null);
+  const editId = useRef(0);
+  const [requestedEdit, setEditing] = useState<EditingCell | null>(null);
+  const editedLead = requestedEdit?.sheet ? byId.get(requestedEdit.company.id) : undefined;
+  const editing = requestedEdit?.sheet && (
+    requestedEdit.sheet.view !== viewKey || !editedLead || companyGroup(editedLead) !== "toApproach" ||
+    !shown.some((field) => field.key === requestedEdit.field.key)
+  ) ? null : requestedEdit;
+  if (requestedEdit && !editing) setEditing(null);
   const [rowMenu, setRowMenu] = useState<PipelineEntry | null>(null);
   const [parking, setParking] = useState<PipelineEntry | null>(null); // the park menu, opened from the row menu
   const [moving, setMoving] = useState<{ company: PipelineEntry; to?: CompanyGroup } | null>(null);
@@ -182,9 +197,8 @@ export default function CompaniesScreen() {
   const cantDelete = deleteBlocked(tasks, notes, online);
   const openTasksOf = (id: number) => tasks.rows.filter((t) => t.linkedClientId === id && !t.completed).length;
 
-  function edit(anchor: HTMLElement, c: PipelineEntry, field: EditField) {
-    editAnchor.current = anchor;
-    setEditing({ company: c, field });
+  function edit(anchor: HTMLElement, c: PipelineEntry, field: EditField, sheet?: EditingCell["sheet"]) {
+    setEditing({ id: ++editId.current, anchor: { current: anchor }, company: c, field, sheet });
   }
   function openRowMenu(anchor: HTMLElement, c: PipelineEntry) {
     menuAnchor.current = anchor;
@@ -295,7 +309,6 @@ export default function CompaniesScreen() {
   }
 
   // The 100 shown grow with "Show 100 more" and start over whenever the view changes.
-  const viewKey = viewParams(state).toString();
   const [extra, setExtra] = useState({ key: viewKey, rows: 0 });
   const limit = PAGE_SIZE + (extra.key === viewKey ? extra.rows : 0);
 
@@ -321,11 +334,36 @@ export default function CompaniesScreen() {
   const matchingRows = listing?.sorted.filter((company) => !pinnedIds.has(company.id)) ?? [];
   // Matching leads are already counted in the results, even when they appear at the top.
   const pinnedOutsideResults = pinned.length - ((listing?.sorted.length ?? 0) - matchingRows.length);
-  const shownRows = [...pinned, ...matchingRows.slice(0, limit)];
+  const visibleRows = [...pinned, ...matchingRows.slice(0, limit)];
+  const shownRows = editing?.sheet && editedLead
+    ? holdLeadRow(visibleRows, editedLead, editing.sheet.row).slice(0, pinned.length + limit)
+    : visibleRows;
   const hidden = Math.max(0, matchingRows.length - limit);
   const listIds = useMemo(() => (listing ? listing.sorted.map((c) => String(c.id)) : []), [listing]);
   const shownIds = shownRows.map((c) => String(c.id));
   const chosen = useMemo(() => chosenIds(selection, listIds), [selection, listIds]);
+
+  function editLead(anchor: HTMLElement, company: PipelineEntry, field: CompanyField, initialText?: string) {
+    const row = shownRows.findIndex((item) => item.id === company.id);
+    if (row < 0) return;
+    revealLeadCell(anchor);
+    edit(anchor, company, field, { view: viewKey, row, initialText });
+  }
+
+  function closeEditor(cell: EditingCell) {
+    setEditing((current) => current === cell ? null : current);
+  }
+
+  function stepEditor(cell: EditingCell, step: -1 | 1) {
+    const anchor = cell.anchor.current;
+    if (!anchor.isConnected || actions.isSheetFieldSaving(cell.company.id, cell.field.key)) return;
+    const row = anchor.closest("article");
+    const buttons = Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-sheet-field]") ?? [])
+      .filter((button) => button === anchor || button.getClientRects().length > 0);
+    const next = buttons[buttons.indexOf(anchor as HTMLButtonElement) + step];
+    if (next) next.click();
+    else closeEditor(cell);
+  }
 
   // Another view never widens "Select all" to companies it didn't take in.
   const [selectedIn, setSelectedIn] = useState(viewKey);
@@ -499,6 +537,7 @@ export default function CompaniesScreen() {
         onMore={() => setExtra({ key: viewKey, rows: (extra.key === viewKey ? extra.rows : 0) + PAGE_SIZE })}
         recordHref={(id) => over(pathname, search, `company=${id}`)}
         onEdit={edit}
+        onEditLead={editLead}
         onRowMenu={openRowMenu}
         onQualify={(c) => void actions.qualify(c, today)}
         canQualify={online}
@@ -545,7 +584,7 @@ export default function CompaniesScreen() {
           />
         </div>
       )}
-      <section className={styles.panel} aria-label={look.label}>
+      <section className={styles.panel} aria-label={look.label} data-lead-editing={editing?.sheet ? true : undefined}>
         {settingsError && !failed && (
           // The settings failed to load (provisional until the studio answers N5).
           <div className={styles.panelNote}>
@@ -650,9 +689,11 @@ export default function CompaniesScreen() {
         const optionNotes = group === "active" && field.key === "status" && dealDone ? { [dealDone]: `Moves it to ${COMPANY_GROUP_LABELS.dealDone}` } : undefined;
         return (
           <CellEditor
-            key={`edit:${c.id}:${field.key}`}
-            anchorRef={editAnchor}
-            onClose={() => setEditing(null)}
+            key={editing.id}
+            anchorRef={editing.anchor}
+            onClose={() => closeEditor(editing)}
+            onStep={editing.sheet ? (step) => stepEditor(editing, step) : undefined}
+            initialText={editing.sheet?.initialText}
             field={field}
             value={c[field.key]}
             options={settings.options[field.key]}
@@ -662,7 +703,7 @@ export default function CompaniesScreen() {
             required={field.key === "company" ? RENAME_MISSING : undefined}
             onEditOptions={field.type === "choice" ? () => setOptionsFor(field) : undefined}
             today={today}
-            onSave={(value) => (field.key === "company" && typeof value === "string" ? actions.rename(c, value) : actions.setValue(c, field, value))}
+            onSave={(value) => (field.key === "company" && typeof value === "string" ? actions.rename(c, value) : actions.setValue(c, field, value, !!editing.sheet))}
           />
         );
       })()}

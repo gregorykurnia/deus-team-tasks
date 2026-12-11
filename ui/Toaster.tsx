@@ -109,6 +109,7 @@ export function ToasterProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         className={styles.toasts}
+        data-toast-stack
         role="status"
         aria-live="polite"
         onPointerEnter={() => hold("hover", true)}

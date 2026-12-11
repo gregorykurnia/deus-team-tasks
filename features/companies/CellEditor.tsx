@@ -5,9 +5,9 @@
 // (or a 130px text box) with Save. Pick several (GBA trials, N22) ticks and unticks options, each saved as it's ticked,
 // and stays open. Enter saves (Ctrl + Enter in a text box), and the screen's toast offers Undo. It closes
 // once saved: when saving fails, it stays open with what was typed, and the toast says what wasn't saved.
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { choicesOf, toggleChoice } from "@/lib/companies";
-import { parseValue, quickPicks, sameValue, type FieldValue } from "@/lib/companyEdit";
+import { inputValue, parseValue, quickPicks, sameValue, type FieldValue } from "@/lib/companyEdit";
 import type { ChoiceOption, CompanyField } from "@/lib/companySettings";
 import Button from "@/ui/Button";
 import { ChoiceChip } from "@/ui/ChipGroup";
@@ -33,41 +33,74 @@ interface CellEditorProps {
   noClear?: boolean; // a choice that always holds one of its options (a task's status)
   today: string;
   onSave: (value: FieldValue) => Promise<boolean>; // true once saved
+  onStep?: (step: -1 | 1) => void;
+  initialText?: string;
 }
 
 export default function CellEditor(props: CellEditorProps) {
-  const { field, anchorRef, onClose } = props;
+  const { field, anchorRef, onClose, onStep, initialText, value, required } = props;
   const text = field.type === "text" || field.type === "long" || field.type === "number";
+  const date = field.type === "date";
+  const stored = date && typeof value !== "string" ? "" : inputValue(value);
+  const [initialValue] = useState(stored);
+  const [draft, setDraft] = useState(initialText ?? initialValue);
+  const [missing, setMissing] = useState(false);
+  const { busy, save } = useSave(props.onSave);
+
+  function saveDraft(raw: string, finish = onClose) {
+    const next = date ? raw || undefined : parseValue(field, raw);
+    if (required && next === undefined) {
+      setMissing(true);
+      return;
+    }
+    void save(next, finish, (!!onStep && raw === initialValue) || sameValue(next, stored));
+  }
+
+  const tab = onStep && ((step: -1 | 1) => {
+    const advance = () => onStep(step);
+    if (text || date) saveDraft(draft, advance);
+    else void save(undefined, advance, true);
+  });
+  const pick = (next: FieldValue) => save(next, onClose, sameValue(next, value));
+  const input = {
+    draft,
+    setDraft: (next: string) => { if (!onStep || !busy) setDraft(next); },
+    save: saveDraft,
+    busy,
+    readOnly: !!onStep && busy,
+  };
   return (
     <Menu
       open
       anchorRef={anchorRef}
       onClose={onClose}
       label={field.label}
+      onTab={tab}
+      avoidToasts={!!onStep}
       form={field.type !== "choice" && field.type !== "choices" && field.type !== "person"}
-      initialFocus={text ? ["input", "textarea"] : field.type === "date" ? ["input"] : undefined}
+      initialFocus={text || date ? ["input", "textarea"] : undefined}
     >
       <MenuHeading>{field.label}</MenuHeading>
       {field.type === "choice" ? (
-        <ChoiceEditor {...props} />
+        <ChoiceEditor {...props} onSave={onStep ? pick : props.onSave} />
       ) : field.type === "choices" ? (
-        <ChoicesEditor {...props} />
+        <ChoicesEditor {...props} onSave={onStep ? (next) => save(next) : props.onSave} busy={!!onStep && busy} />
       ) : field.type === "person" ? (
-        <PersonEditor {...props} />
-      ) : field.type === "date" ? (
-        <DateEditor {...props} />
+        <PersonEditor {...props} onSave={onStep ? pick : props.onSave} />
+      ) : date ? (
+        <DateEditor {...props} {...input} />
       ) : (
-        <TextEditor {...props} />
+        <TextEditor {...props} {...input} error={missing && !draft.trim() ? required : undefined} />
       )}
     </Menu>
   );
 }
 
-function ChoiceEditor({ value, options = [], optionNotes = {}, noClear, onSave, onEditOptions, onAddOption }: CellEditorProps) {
+function ChoiceEditor({ value, options = [], optionNotes = {}, noClear, onSave, onEditOptions, onAddOption, onStep }: CellEditorProps) {
   return (
     <>
       {options.map((o) => (
-        <MenuChoice key={o.name} checked={value === o.name} onSelect={() => value !== o.name && void onSave(o.name)}>
+        <MenuChoice key={o.name} checked={value === o.name} keepOpen={!!onStep} onSelect={() => (onStep || value !== o.name) && void onSave(o.name)}>
           <span className={styles.miChoice}>
             <OptionChip tone={o.colour}>{o.name}</OptionChip>
             {optionNotes[o.name] && <small className={styles.miNote}>{optionNotes[o.name]}</small>}
@@ -86,7 +119,7 @@ function ChoiceEditor({ value, options = [], optionNotes = {}, noClear, onSave, 
       {value !== undefined && value !== "" && !noClear && (
         <>
           <MenuSeparator />
-          <MenuItem icon="x" onSelect={() => void onSave(undefined)}>
+          <MenuItem icon="x" keepOpen={!!onStep} onSelect={() => void onSave(undefined)}>
             Clear
           </MenuItem>
         </>
@@ -104,13 +137,13 @@ function ChoiceEditor({ value, options = [], optionNotes = {}, noClear, onSave, 
 }
 
 // One team member, picked as a choice is. A name no longer on any task still shows, so it can be seen and cleared.
-function PersonEditor({ value, people = [], peopleLoading, onSave }: CellEditorProps) {
+function PersonEditor({ value, people = [], peopleLoading, onSave, onStep }: CellEditorProps) {
   const current = typeof value === "string" ? value : "";
   const names = current && !people.includes(current) ? [current, ...people] : people;
   return (
     <>
       {names.map((name) => (
-        <MenuChoice key={name} checked={current === name} onSelect={() => current !== name && void onSave(name)}>
+        <MenuChoice key={name} checked={current === name} keepOpen={!!onStep} onSelect={() => (onStep || current !== name) && void onSave(name)}>
           <span className={styles.miPerson}>
             <Avatar name={name} size="chip" />
             {name}
@@ -121,7 +154,7 @@ function PersonEditor({ value, people = [], peopleLoading, onSave }: CellEditorP
       {current && (
         <>
           <MenuSeparator />
-          <MenuItem icon="x" onSelect={() => void onSave(undefined)}>
+          <MenuItem icon="x" keepOpen={!!onStep} onSelect={() => void onSave(undefined)}>
             Clear
           </MenuItem>
         </>
@@ -132,10 +165,11 @@ function PersonEditor({ value, people = [], peopleLoading, onSave }: CellEditorP
 
 // Each tick saves the options picked so far. They're kept here too, so a quick second tick builds on the first before
 // the company catches up.
-function ChoicesEditor({ value, options = [], onSave }: CellEditorProps) {
+function ChoicesEditor({ value, options = [], onSave, onStep, busy }: CellEditorProps & { busy: boolean }) {
   const [picked, setPicked] = useState<string | undefined>(choicesOf(value).join(", ") || undefined);
   const order = options.map((o) => o.name);
   const save = (next: string | undefined) => {
+    if (busy) return;
     const before = picked;
     setPicked(next);
     void onSave(next).then((saved) => !saved && setPicked(before));
@@ -150,7 +184,7 @@ function ChoicesEditor({ value, options = [], onSave }: CellEditorProps) {
       {picked && (
         <>
           <MenuSeparator />
-          <MenuItem icon="x" onSelect={() => save(undefined)}>
+          <MenuItem icon="x" keepOpen={!!onStep} onSelect={() => save(undefined)}>
             Clear
           </MenuItem>
         </>
@@ -159,50 +193,58 @@ function ChoicesEditor({ value, options = [], onSave }: CellEditorProps) {
   );
 }
 
-// Saves a typed value and closes once it's saved. A second Save while one runs is ignored. An editor closed meanwhile
-// (another cell opened, say) doesn't close what's open now.
-function useSave(onSave: CellEditorProps["onSave"], onClose: () => void) {
+// A second keystroke waits for the first save. An editor closed meanwhile can't move focus after the save returns.
+function useSave(onSave: CellEditorProps["onSave"]) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  async function save(value: FieldValue) {
-    if (running.current) return;
+  async function save(value: FieldValue, finish?: () => void, unchanged = false): Promise<boolean> {
+    if (running.current) return false;
+    if (unchanged) {
+      finish?.();
+      return true;
+    }
     running.current = true;
     setBusy(true);
     const saved = await onSave(value);
     running.current = false;
-    if (!mounted.current) return;
-    setBusy(false);
-    if (saved) onClose();
+    if (mounted.current) {
+      setBusy(false);
+      if (saved) finish?.();
+    }
+    return saved;
   }
   return { busy, save };
 }
 
-function DateEditor({ field, value, today, onSave, onClose }: CellEditorProps) {
+interface DraftControls {
+  draft: string;
+  setDraft: (next: string) => void;
+  save: (raw: string) => void;
+  busy: boolean;
+  readOnly: boolean;
+}
+
+function DateEditor({ field, value, today, onClose, draft, setDraft, save, busy, readOnly }: CellEditorProps & DraftControls) {
   const stored = typeof value === "string" ? value : "";
-  const [date, setDate] = useState(stored);
-  const saver = useSave(onSave, onClose);
-  const save = (iso: string) => {
-    if (sameValue(iso, stored)) onClose();
-    else void saver.save(iso || undefined);
-  };
   return (
     <>
       <div className={styles.qe}>
         <DateInput
           aria-label={field.label}
-          value={date}
-          onChange={setDate}
+          value={draft}
+          onChange={setDraft}
+          readOnly={readOnly}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              save(date);
+              save(draft);
             }
           }}
         />
@@ -224,7 +266,7 @@ function DateEditor({ field, value, today, onSave, onClose }: CellEditorProps) {
         <Button small onClick={onClose}>
           Cancel
         </Button>
-        <Button small variant="main" busy={saver.busy} busyLabel="Saving…" onClick={() => save(date)}>
+        <Button small variant="main" busy={busy} busyLabel="Saving…" onClick={() => save(draft)}>
           Save
         </Button>
       </div>
@@ -232,41 +274,30 @@ function DateEditor({ field, value, today, onSave, onClose }: CellEditorProps) {
   );
 }
 
-function TextEditor({ field, value, required, onSave, onClose }: CellEditorProps) {
-  const stored = value === undefined || value === null ? "" : String(value);
-  const [draft, setDraft] = useState(stored);
-  const [missing, setMissing] = useState(false);
-  const saver = useSave(onSave, onClose);
+function TextEditor({ field, value, required, initialText, onClose, draft, setDraft, save, busy, readOnly, error }: CellEditorProps & DraftControls & { error?: string }) {
+  const stored = inputValue(value);
   const long = field.type === "long";
-  const save = (raw: string) => {
-    const next = parseValue(field, raw);
-    if (required && next === undefined) {
-      setMissing(true);
-      return;
-    }
-    if (sameValue(next, stored)) onClose();
-    else void saver.save(next);
-  };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (!long || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       save(draft);
     }
   };
-  const error = missing && !draft.trim() ? required : undefined;
   return (
     <>
       <div className={long ? `${styles.qe} ${styles.qeLong}` : styles.qe}>
         <Field label={field.label} hideLabel error={error}>
           {(control) =>
             long ? (
-              <TextArea {...control} rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
+              <TextArea {...control} rows={5} value={draft} readOnly={readOnly} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown}
+                onFocus={initialText === undefined ? undefined : (e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)} />
             ) : field.type === "number" ? (
-              <NumberInput {...control} inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
+              <NumberInput {...control} inputMode="decimal" value={draft} readOnly={readOnly} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
             ) : (
               <TextInput
                 {...control}
                 value={draft}
+                readOnly={readOnly}
                 autoComplete="off"
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKeyDown}
@@ -286,7 +317,7 @@ function TextEditor({ field, value, required, onSave, onClose }: CellEditorProps
         <Button small onClick={onClose}>
           Cancel
         </Button>
-        <Button small variant="main" busy={saver.busy} busyLabel="Saving…" onClick={() => save(draft)}>
+        <Button small variant="main" busy={busy} busyLabel="Saving…" onClick={() => save(draft)}>
           Save
         </Button>
       </div>

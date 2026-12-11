@@ -22,15 +22,18 @@ export interface Placement {
 const GAP = 8; // between the button and the menu
 const EDGE = 12; // the window's margin
 
-export function placeMenu(anchor: Box, menu: Size, viewport: Size, options: { alignRight?: boolean } = {}): Placement {
+export function placeMenu(anchor: Box, menu: Size, viewport: Size, options: { alignRight?: boolean; bottomObstacle?: Box } = {}): Placement {
   let left = options.alignRight ? anchor.right - menu.width : anchor.left;
   left = Math.max(EDGE, Math.min(left, viewport.width - menu.width - EDGE));
 
-  const below = Math.max(0, viewport.height - EDGE - (anchor.bottom + GAP));
-  const above = Math.max(0, anchor.top - GAP - EDGE);
+  const obstacle = options.bottomObstacle;
+  const floor = obstacle && left < obstacle.right && left + menu.width > obstacle.left ? obstacle.top - GAP : viewport.height - EDGE;
+  const aboveEnd = Math.min(anchor.top - GAP, floor);
+  const below = Math.max(0, floor - (anchor.bottom + GAP));
+  const above = Math.max(0, aboveEnd - EDGE);
   const downwards = menu.height <= below || (menu.height > above && below >= above);
   if (downwards) return { left, top: anchor.bottom + GAP, maxHeight: below };
-  return { left, top: anchor.top - GAP - Math.min(menu.height, above), maxHeight: above };
+  return { left, top: aboveEnd - Math.min(menu.height, above), maxHeight: above };
 }
 
 // Whether the button is still on screen at all: a menu whose button scrolled away closes.

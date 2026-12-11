@@ -22,6 +22,8 @@ interface MenuProps {
   alignRight?: boolean;
   form?: boolean; // a quick editor: Tab moves between its field and buttons instead of closing it, and it is 340px wide. It holds a field and buttons, not items, so it is a dialog (ARIA lets a menu hold only items)
   initialFocus?: string[]; // selectors for what gets focus, in place of the chosen item, the first item or the field
+  onTab?: (step: -1 | 1) => void;
+  avoidToasts?: boolean;
   children: ReactNode;
 }
 
@@ -41,11 +43,11 @@ export default function Menu(props: MenuProps) {
 
 const ITEMS = '[role^="menuitem"]:not(:disabled)';
 
-function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, children }: MenuProps) {
+function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, onTab, avoidToasts, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   // A menu opened from inside a dialog (an option's colour) sits above it; decided once, as it opens.
   const [overDialog] = useState(() => hasLayer("dialog"));
-  useOverlay({ kind: "menu", onClose, panel, restore: anchorRef, trap: form, initialFocus: initialFocus ?? ['[aria-checked="true"]', ITEMS, "input"] });
+  useOverlay({ kind: "menu", onClose, panel, restore: anchorRef, trap: form && !onTab, initialFocus: initialFocus ?? ['[aria-checked="true"]', ITEMS, "input"] });
 
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -56,23 +58,34 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
   // window changes size, so it stays with its button. A button scrolled out of sight closes it.
   useLayoutEffect(() => {
     const el = panel.current!;
+    const toasts = avoidToasts ? document.querySelector("[data-toast-stack]") : null;
     function place() {
       const anchor = anchorRef.current;
       if (!anchor) return;
-      const box = anchor.getBoundingClientRect();
+      let box = anchor.getBoundingClientRect();
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       if (!inView(box, viewport)) {
         closeRef.current();
         return;
       }
       el.style.maxHeight = ""; // measure its full height
-      const { left, top, maxHeight } = placeMenu(box, { width: el.offsetWidth, height: el.offsetHeight }, viewport, { alignRight });
+      const toastBox = toasts?.getBoundingClientRect();
+      if (toastBox?.height && box.left < toastBox.right && box.right > toastBox.left && box.top < toastBox.bottom && box.bottom > toastBox.top) {
+        window.scrollBy({ top: box.bottom - toastBox.top + 8, behavior: "instant" });
+        box = anchor.getBoundingClientRect();
+      }
+      const { left, top, maxHeight } = placeMenu(box, { width: el.offsetWidth, height: el.offsetHeight }, viewport, {
+        alignRight,
+        bottomObstacle: toastBox?.height ? toastBox : undefined,
+      });
       el.style.left = `${left}px`;
       el.style.top = `${top}px`;
       el.style.maxHeight = `min(440px, ${maxHeight}px)`;
       el.style.visibility = "visible";
     }
     place();
+    const observer = toasts ? new ResizeObserver(place) : undefined;
+    if (toasts) observer?.observe(toasts);
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return; // the menu's own list scrolling
       place();
@@ -80,14 +93,18 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", place);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", place);
     };
-  }, [anchorRef, alignRight]);
+  }, [anchorRef, alignRight, avoidToasts]);
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Tab") {
-      if (!form) onClose();
+      if (onTab) {
+        e.preventDefault();
+        if (!e.nativeEvent.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey) onTab(e.shiftKey ? -1 : 1);
+      } else if (!form) onClose();
       return;
     }
     // A field keeps its own arrow keys, except the number field of a menu row (4.5), where they move between items.
@@ -113,7 +130,7 @@ function MenuPanel({ anchorRef, onClose, label, alignRight, form, initialFocus, 
       {/* Portals sit outside main. Keep the menu role and give its content a
           named landmark; quick-editor dialogs already provide their own scope. */}
       <div role={form ? undefined : "region"} aria-label={form ? undefined : `${label} menu`}>
-        <div ref={panel} className={[styles.menu, form && styles.form, overDialog && styles.overDialog].filter(Boolean).join(" ")} role={form ? "dialog" : "menu"} aria-label={label} onKeyDown={onKeyDown} style={{ visibility: "hidden" }}>
+        <div ref={panel} className={[styles.menu, form && styles.form, overDialog && styles.overDialog].filter(Boolean).join(" ")} role={form ? "dialog" : "menu"} aria-label={label} tabIndex={onTab ? -1 : undefined} onKeyDown={onKeyDown} style={{ visibility: "hidden" }}>
           {children}
         </div>
       </div>
