@@ -1156,6 +1156,7 @@ button.leadButton[aria-busy="true"] {
     position: absolute;
     top: 8px;
     right: 4px;
+    z-index: 3; /* above the name, a flex item that keeps its z-index and spans a lead card's width */
     opacity: 1;
   }
 

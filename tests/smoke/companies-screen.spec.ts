@@ -391,6 +391,15 @@ test("L2: phone lead cards show complete names, a qualification tick and the las
   await leadShot(page, "fields-390");
 });
 
+test("a phone lead card's More button opens its menu, not the record under the name", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Uses the phone project");
+  await seedLeads(page);
+  const more = row(page, LONG_COMPANY).getByRole("button", { name: `More for ${LONG_COMPANY}` });
+  await expect(more).toBeVisible();
+  await more.click({ timeout: 5_000 }); // the name covered it on lead cards
+  await expect(page.getByRole("menu")).toBeVisible();
+});
+
 test("1.F1: phone lead values wrap, with only Contact details clamped", { tag: "@phone" }, async ({ page, isMobile }) => {
   test.skip(!isMobile, "Uses the phone project");
   await seedLeads(page);
