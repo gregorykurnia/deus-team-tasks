@@ -168,8 +168,8 @@ export function moveMessage(name: string, to: CompanyGroup, kindSwitch: number):
 // The record's sections, by field key; fields the team added go under "Added by the team".
 const SECTIONS: [string, string[]][] = [
   ["Where we stand", ["teamPic", "status", "answer", "priority", "product", "gbaTrials", "reason"]],
-  ["What’s happening", ["date", "target", "reach", "notes", "trial"]],
-  ["Who they are", ["pic", "type", "industry", "sourcing"]],
+  ["What’s happening", ["date", "target", "reach", "notes", "trial", "addedBy", "addedAt"]],
+  ["Who they are", ["pic", "contact", "type", "industry", "sourcing"]],
 ];
 
 export interface RecordSection {

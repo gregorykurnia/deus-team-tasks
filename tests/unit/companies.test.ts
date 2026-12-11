@@ -77,9 +77,9 @@ describe("order (B9)", () => {
     expect(sortCompanies([co(1, { cx_size: "10" }), co(2, { cx_size: "9" }), co(3)], "cx_size", "asc", { numeric: true }).map((c) => c.id)).toEqual([2, 1, 3]);
     expect(sortCompanies([co(1, { priority: "Low" }), co(2, { priority: "High" }), co(3)], "priority", "asc").map((c) => c.id)).toEqual([2, 1, 3]);
   });
-  it("opens on the most recent action, or the soonest planned outreach for leads", () => {
+  it("opens on the most recent action, or the newest leads", () => {
     expect(defaultCompanySort("active")).toEqual({ key: "date", dir: "desc" });
-    expect(defaultCompanySort("toApproach")).toEqual({ key: "reach", dir: "asc" });
+    expect(defaultCompanySort("toApproach")).toEqual({ key: "addedAt", dir: "desc" });
   });
 });
 

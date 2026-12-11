@@ -14,6 +14,7 @@ import type { PipelineEntry } from "@/lib/clientTypes";
 import { fieldText, hasField, keptInStepNote, recordAlerts, recordSections } from "@/lib/companyEdit";
 import { COMPANY_GROUP_LABELS, companyGroup, isCompanyParked } from "@/lib/companies";
 import type { CompanyField, CompanySettings } from "@/lib/companySettings";
+import { isReadOnlyCompanyField } from "@/lib/companySettingsModel";
 import { cellOf, type Cell } from "@/lib/companyView";
 import { initials } from "@/lib/people";
 import { ago, isoOf, plural, weekdayDate } from "@/lib/dates";
@@ -89,7 +90,11 @@ export default function CompanyRecord({ company: c, settings, today, online, act
         <span className={styles.pl}>
           {f.label}
         </span>
-        <button type="button" className={styles.pv} aria-label={valueName(f.label, text, cell)} onClick={(e) => onEdit(e.currentTarget, c, f)}>
+        {isReadOnlyCompanyField(f.type) ? (
+          <span className={styles.pv}>
+            {cell.kind === "empty" ? <span className={styles.none}>–</span> : <CellValue cell={cell} query="" searched={false} />}
+          </span>
+        ) : <button type="button" className={styles.pv} aria-label={valueName(f.label, text, cell)} onClick={(e) => onEdit(e.currentTarget, c, f)}>
           {cell.kind === "empty" ? (
             <span className={styles.ph}>Add</span>
           ) : cell.kind === "text" ? (
@@ -97,7 +102,7 @@ export default function CompanyRecord({ company: c, settings, today, online, act
           ) : (
             <CellValue cell={cell} query="" searched={false} coldIcon />
           )}
-        </button>
+        </button>}
       </div>
     );
   };

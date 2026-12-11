@@ -3,14 +3,14 @@
 // Every change Companies makes (guide 5.3, 5.4): each saves itself and the toast offers Undo; a failure says what wasn't
 // saved. The list, the row menu, the record and the dialogs all come through here, so they say the same things.
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCompaniesById, useNotes, useTasks } from "@/desk/DeskData";
 import { over } from "@/desk/areas";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { changeMessage, moveMessage, movesToDealDone, type CompanyPatch, type FieldValue } from "@/lib/companyEdit";
 import { followUpTaskFor, type CompanyGroup } from "@/lib/companies";
 import type { CompanyField } from "@/lib/companySettings";
-import { addTaskKeptInStep, bringBackCompanies, deleteCompany, moveCompany, parkCompanies, updateCompany } from "@/lib/companyWrites";
+import { addTaskKeptInStep, bringBackCompanies, deleteCompany, moveCompany, parkCompanies, qualifyCompany, updateCompany } from "@/lib/companyWrites";
 import { failureMessage } from "@/lib/connection";
 import { plural, weekdayDate } from "@/lib/dates";
 import { putBackDone, setTasksDone, type Undo } from "@/lib/taskWrites";
@@ -26,6 +26,9 @@ export function useCompanyActions() {
   const tasks = useTasks();
   const notes = useNotes();
   const byId = useCompaniesById();
+  const qualificationSaves = useRef(new Set<number>());
+  const qualificationErrors = useRef(new Map<number, number>());
+  const [qualifying, setQualifying] = useState<ReadonlySet<number>>(() => new Set());
 
   // A toast's Undo or Try again runs later: it reads the data as it is then, not as it was when the toast appeared.
   const latest = useRef({ tasks: tasks.rows, notes: notes.rows, byId });
@@ -51,6 +54,28 @@ export function useCompanyActions() {
     },
     [toast, undoing]
   );
+
+  const qualify = useCallback(async (c: PipelineEntry, today: string) => {
+    const saves = qualificationSaves.current;
+    if (saves.has(c.id)) return;
+    saves.add(c.id);
+    setQualifying(new Set(saves));
+    const previousError = qualificationErrors.current.get(c.id);
+    if (previousError !== undefined) {
+      toast.dismiss(previousError);
+      qualificationErrors.current.delete(c.id);
+    }
+    try {
+      const { undo } = await qualifyCompany(c, today);
+      toast("Moved to Active", { action: "Undo", onAction: undoing(undo) });
+    } catch (err) {
+      const error = toast(failureMessage(err, "The company couldn’t be moved to Active. Try again."), { error: true });
+      qualificationErrors.current.set(c.id, error);
+    } finally {
+      saves.delete(c.id);
+      setQualifying(new Set(saves));
+    }
+  }, [toast, undoing]);
 
   // One field changed from a quick editor. Deal done as an Active company's status moves it to Deal done. Says whether it
   // was saved, so the editor can stay open with what was typed when it wasn't.
@@ -157,8 +182,8 @@ export function useCompanyActions() {
   );
 
   return useMemo(
-    () => ({ setValue, rename, logToday, followUp, move, park, bringBack, remove, setTaskDone, openOver }),
-    [setValue, rename, logToday, followUp, move, park, bringBack, remove, setTaskDone, openOver]
+    () => ({ setValue, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver }),
+    [setValue, rename, logToday, followUp, move, qualify, qualifying, park, bringBack, remove, setTaskDone, openOver]
   );
 }
 

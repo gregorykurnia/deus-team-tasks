@@ -469,6 +469,9 @@ export default function CompaniesScreen() {
           recordHref={(id) => over(pathname, search, `company=${id}`)}
           onEdit={edit}
           onRowMenu={openRowMenu}
+          onQualify={(c) => void actions.qualify(c, today)}
+          canQualify={online}
+          qualifying={actions.qualifying}
           comesBack={state.parked}
           selecting={
             selecting

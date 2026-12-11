@@ -28,27 +28,27 @@ const field = (g: keyof typeof settings.fields, key: string) => fieldsOf(g).find
 const state = (query: string) => parseCompanyView(new URLSearchParams(query));
 
 describe("company creation details", () => {
-  const addedBy = { key: "addedBy", label: "Added by", type: "person", shown: true, own: false } as const;
-  const addedAt = { key: "addedAt", label: "Added on", type: "text", shown: true, own: false } as const;
-  const contact = { key: "contact", label: "Contact details", type: "text", shown: true, own: false } as const;
+  const addedBy = field("toApproach", "addedBy");
+  const addedAt = field("toApproach", "addedAt");
+  const contact = field("toApproach", "contact");
   const stamp = Date.parse("2026-12-11T07:32:00Z");
 
   it("shows the name and Jakarta time, with the year for an older timestamp", () => {
     const row = co(1, { addedBy: "Maya Chen", addedAt: stamp });
     const today = "2026-12-11";
     expect(cellOf(row, addedBy, "toApproach", settings, today)).toEqual({ kind: "person", label: "Maya Chen" });
-    expect(cellOf(row, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec, 14:32" });
+    expect(cellOf(row, addedAt, "toApproach", settings, today)).toEqual({ kind: "stamp", label: "11 Dec, 14:32", title: "11 Dec 2026, 14:32 (Jakarta time)" });
     const older = co(2, { addedAt: Date.parse("2025-12-11T07:32:00Z") });
-    expect(cellOf(older, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec 2025, 14:32" });
+    expect(cellOf(older, addedAt, "toApproach", settings, today)).toMatchObject({ kind: "stamp", label: "11 Dec 2025, 14:32" });
     const midnight = co(3, { addedAt: Date.parse("2026-12-10T17:00:00Z") });
-    expect(cellOf(midnight, addedAt, "toApproach", settings, today)).toEqual({ kind: "text", label: "11 Dec, 00:00" });
+    expect(cellOf(midnight, addedAt, "toApproach", settings, today)).toMatchObject({ kind: "stamp", label: "11 Dec, 00:00" });
     expect(fieldText(row, addedAt)).toBe("11 Dec 2026, 14:32");
   });
 
   it("keeps legacy and invalid stamps empty and carries the full contact details", () => {
     expect(cellOf(co(1), addedAt, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
     expect(cellOf(co(2, { addedAt: Infinity }), addedAt, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
-    expect(cellOf(co(3, { addedBy: "" }), addedBy, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
+    expect(cellOf(co(3, { addedBy: "  " }), addedBy, "toApproach", settings, TODAY)).toEqual({ kind: "empty" });
     const details = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper";
     expect(cellOf(co(4, { contact: details, pic: "Maya" }), contact, "toApproach", settings, TODAY)).toEqual({ kind: "text", label: details });
   });
@@ -94,9 +94,9 @@ describe("the view in the address (guide 6.5)", () => {
 
 describe("filters", () => {
   it("counts only the filters the group has a field for", () => {
-    // To approach has Priority but no Status or Product; a link made for Active doesn't narrow it by them.
+    // To approach has Priority and Desired product. A link made in Active can still carry a status.
     const s = state("group=to-approach&status=Drop&priority=High&product=wifi");
-    expect(appliedFilters(s, fieldsOf("toApproach"))).toMatchObject({ status: null, priority: "High", productKey: null });
+    expect(appliedFilters(s, fieldsOf("toApproach"))).toMatchObject({ status: null, priority: "High", productKey: "wifi" });
     expect(filtersOn(state("group=to-approach&status=Drop"), fieldsOf("toApproach"))).toBe(false);
     expect(filtersOn(state("q=acme"), fieldsOf("active"))).toBe(true);
   });
@@ -125,7 +125,7 @@ describe("filters", () => {
 describe("sort (guide 5.6)", () => {
   it("uses the group's default until one is chosen", () => {
     expect(effectiveSort(state(""), fieldsOf("active"))).toEqual({ key: "date", dir: "desc" });
-    expect(effectiveSort(state("group=to-approach"), fieldsOf("toApproach"))).toEqual({ key: "reach", dir: "asc" });
+    expect(effectiveSort(state("group=to-approach"), fieldsOf("toApproach"))).toEqual({ key: "addedAt", dir: "desc" });
   });
 
   it("ignores a sort by a field the group doesn't have", () => {

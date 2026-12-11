@@ -11,6 +11,7 @@ import type { CSSProperties, MouseEvent } from "react";
 import type { PipelineEntry } from "@/lib/clientTypes";
 import { searchedFields, type CompanyGroup, type CompanySortDir } from "@/lib/companies";
 import type { CompanyField, CompanySettings } from "@/lib/companySettings";
+import { isReadOnlyCompanyField, LEAD_COLUMN_WIDTHS } from "@/lib/companySettingsModel";
 import { COMES_BACK } from "@/lib/companies";
 import { cellOf, cellWords, COMES_BACK_LABEL, gridOf, subline, type Cell } from "@/lib/companyView";
 import { parkedLabel } from "@/lib/parking";
@@ -18,6 +19,7 @@ import { isTagged, useArrivals } from "@/lib/liveChanges";
 import { initials } from "@/lib/people";
 import Avatar from "@/ui/Avatar";
 import Button from "@/ui/Button";
+import DoneCircle from "@/ui/DoneCircle";
 import Highlight from "@/ui/Highlight";
 import Icon from "@/ui/Icon";
 import OptionChip from "@/ui/OptionChip";
@@ -43,13 +45,16 @@ interface CompanyListProps {
   recordHref: (id: number) => string; // opens the company record over the list
   onEdit: (anchor: HTMLElement, company: PipelineEntry, field: CompanyField) => void;
   onRowMenu: (anchor: HTMLElement, company: PipelineEntry) => void;
+  onQualify: (company: PipelineEntry) => void;
+  canQualify: boolean;
+  qualifying: ReadonlySet<number>;
   comesBack?: boolean; // the parked companies: when each comes back
   selecting?: { head: boolean | "mixed"; chosen: ReadonlySet<string>; onHead: () => void; onToggle: (id: string) => void };
 }
 
 // A click on the row that isn't on a cell, the menu or the name opens the record, as the name's link would.
 function openFromRow(e: MouseEvent<HTMLElement>) {
-  if (!(e.target instanceof Element) || e.target.closest("a, button, input")) return;
+  if (!(e.target instanceof Element) || e.target.closest("a, button, input, [data-readonly]")) return;
   e.currentTarget.querySelector<HTMLAnchorElement>("a[data-row-link]")?.click();
 }
 
@@ -94,6 +99,8 @@ export function CellValue({ cell, query, searched, coldIcon }: { cell: Cell; que
       );
     case "number":
       return <span className={styles.nv}>{cell.label}</span>;
+    case "stamp":
+      return <span className={styles.stamp} title={cell.title}>{cell.label}</span>;
     case "person":
       return (
         <span className={styles.teamPic} title={cell.label}>
@@ -113,9 +120,28 @@ export function CellValue({ cell, query, searched, coldIcon }: { cell: Cell; que
 // On phones these say what they are on their own, so they drop their label; Priority and Last action keep theirs (guide 5.13).
 const BARE_ON_PHONE = new Set(["status", "answer", "target", "reach", "type"]);
 
+function ReadOnlyCell({ field, cell }: { field: CompanyField; cell: Cell }) {
+  return (
+    <div className={`${styles.cell} ${styles.readOnlyCell}`} data-readonly>
+      <span className={styles.lbl}>{field.label}</span>
+      {cell.kind === "empty" ? (
+        <span className={styles.none}>–</span>
+      ) : field.type === "addedBy" ? (
+        <span className={styles.addedBy} tabIndex={0} role="img" aria-label={`Added by ${cell.label}`} title={cell.label}>
+          <Avatar name={cell.label} size="chip" />
+          <span className={styles.addedByName} aria-hidden="true">{cell.label}</span>
+        </span>
+      ) : (
+        <CellValue cell={cell} query="" searched={false} />
+      )}
+    </div>
+  );
+}
+
 export default function CompanyList(props: CompanyListProps) {
-  const { companies, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, comesBack, selecting } = props;
-  const grid = gridOf(fields, comesBack);
+  const { companies, hidden, pageSize, group, fields, settings, query, today, sort, onSort, onMore, recordHref, onEdit, onRowMenu, onQualify, canQualify, qualifying, comesBack, selecting } = props;
+  const leads = group === "toApproach";
+  const grid = gridOf(fields, comesBack, leads);
   const arrivals = useArrivals("companies");
   const searchedKeys = new Set(searchedFields(group));
   const head = (label: string, key: string) => {
@@ -135,12 +161,17 @@ export default function CompanyList(props: CompanyListProps) {
   return (
     <>
       <div className={styles.wrap}>
-        <div className={styles.table} style={{ "--cols": grid.columns, "--minw": `${grid.minWidth}px` } as CSSProperties}>
+        <div className={`${styles.table}${leads ? ` ${styles.leads}` : ""}`} style={{
+          "--cols": grid.columns,
+          "--minw": `${grid.minWidth}px`,
+          "--lead-company-width": leads ? `${LEAD_COLUMN_WIDTHS.company}px` : undefined,
+        } as CSSProperties}>
           <div className={styles.head}>
             <div className={styles.name}>
               {selecting && <SelectBox checked={selecting.head} label="Select every company shown" onClick={selecting.onHead} />}
               {head("Company", "company")}
             </div>
+            {leads && <span className={styles.qualified}>Qualified</span>}
             {fields.map((f) => head(f.label, f.key))}
             {comesBack && head(COMES_BACK_LABEL, COMES_BACK)}
             <span />
@@ -187,8 +218,25 @@ export default function CompanyList(props: CompanyListProps) {
                       )}
                     </div>
                   </div>
+                  {leads && (
+                    <div className={styles.qualified}>
+                      <DoneCircle
+                        kind="prospect"
+                        done={false}
+                        title={c.company}
+                        aria-label={`Move ${c.company} to Active`}
+                        disabled={!canQualify || qualifying.has(c.id)}
+                        aria-busy={qualifying.has(c.id) || undefined}
+                        className={styles.qualify}
+                        style={{ "--kind": "var(--g-lead)" } as CSSProperties}
+                        onClick={() => onQualify(c)}
+                      />
+                      <span className={styles.lbl} aria-hidden="true">Qualified</span>
+                    </div>
+                  )}
                   {fields.map((f) => {
                     const cell = cellOf(c, f, group, settings, today);
+                    if (isReadOnlyCompanyField(f.type)) return <ReadOnlyCell key={f.key} field={f} cell={cell} />;
                     const classes = [styles.cell, f.type === "long" && styles.long, cell.kind === "empty" && styles.emptyCell, BARE_ON_PHONE.has(f.key) && styles.bare];
                     return (
                       <button

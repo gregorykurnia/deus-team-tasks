@@ -12,7 +12,7 @@ interface DoneCircleProps extends Omit<ComponentPropsWithRef<"button">, "type" |
   title: string; // the task's name, for the label
 }
 
-export default function DoneCircle({ kind, done, title, className, style, ...props }: DoneCircleProps) {
+export default function DoneCircle({ kind, done, title, className, style, "aria-label": label, ...props }: DoneCircleProps) {
   return (
     <button
       {...props}
@@ -20,7 +20,7 @@ export default function DoneCircle({ kind, done, title, className, style, ...pro
       className={[styles.circle, className].filter(Boolean).join(" ")}
       style={{ ...kindStyle(kind), ...style }}
       data-done={done || undefined}
-      aria-label={`${done ? "Mark not done" : "Mark done"}: ${title}`}
+      aria-label={label ?? `${done ? "Mark not done" : "Mark done"}: ${title}`}
     >
       <Icon name="check" size={14} />
     </button>

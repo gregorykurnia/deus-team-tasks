@@ -21,7 +21,11 @@ export interface ChoiceOption {
 
 // "choices" picks several of a field's options, stored in option order as one comma-separated value (GBA trials, N22).
 // "person" picks one team member, stored by the name tasks use for them (the team's PIC).
-export type FieldType = "text" | "long" | "number" | "date" | "choice" | "choices" | "person";
+export type FieldType = "text" | "long" | "number" | "date" | "choice" | "choices" | "person" | "addedBy" | "addedAt";
+
+export function isReadOnlyCompanyField(type: FieldType): boolean {
+  return type === "addedBy" || type === "addedAt";
+}
 
 export interface CompanyField {
   key: string; // where companies store the value
@@ -34,6 +38,7 @@ export interface CompanyField {
 export interface CompanySettings {
   options: Record<string, ChoiceOption[]>; // by field key
   fields: Record<CompanyGroup, CompanyField[]>;
+  toApproachLayout?: "leads-1";
 }
 
 /* ---------- Defaults ---------- */
@@ -80,14 +85,35 @@ export function lockReason(role: LockedRole): string {
 
 const field = (key: string, label: string, type: FieldType, shown: boolean): CompanyField => ({ key, label, type, shown, own: false });
 
+const leadMetadata = (shown: boolean) => [
+  field("addedBy", "Added by", "addedBy", shown),
+  field("addedAt", "Added on", "addedAt", shown),
+];
+
+export const LEAD_COLUMN_WIDTHS: Readonly<Record<string, number>> = {
+  company: 204,
+  qualified: 60,
+  addedBy: 66,
+  addedAt: 126,
+  industry: 102,
+  product: 114,
+  pic: 115,
+  contact: 130,
+  sourcing: 88,
+};
+
 const DEFAULT_FIELDS: Record<CompanyGroup, CompanyField[]> = {
   toApproach: [
-    field(TEAM_PIC, "PIC", "person", true),
-    field("reach", "Planned outreach", "date", true),
-    field("priority", "Priority", "choice", true),
-    field("type", "Type", "choice", true),
+    ...leadMetadata(true),
     field("industry", "Industry", "text", true),
-    field("sourcing", "How we found it", "text", true),
+    field("product", "Desired product", "text", true),
+    field("pic", "Contact person", "text", true),
+    field("contact", "Contact details", "text", true),
+    field("sourcing", "Lead source", "text", true),
+    field(TEAM_PIC, "PIC", "person", true),
+    field("priority", "Priority", "choice", true),
+    field("reach", "Planned outreach", "date", true),
+    field("type", "Type", "choice", true),
     field("notes", "Notes", "long", true),
     field(GBA_TRIALS, "GBA trials", "choices", false),
   ],
@@ -105,6 +131,8 @@ const DEFAULT_FIELDS: Record<CompanyGroup, CompanyField[]> = {
     field("trial", "Trial", "text", false),
     field("industry", "Industry", "text", false),
     field("sourcing", "How we found it", "text", false),
+    field("contact", "Contact details", "text", false),
+    ...leadMetadata(false),
   ],
   dealDone: [
     field(TEAM_PIC, "PIC", "person", false),
@@ -117,6 +145,8 @@ const DEFAULT_FIELDS: Record<CompanyGroup, CompanyField[]> = {
     field(GBA_TRIALS, "GBA trials", "choices", false),
     field("industry", "Industry", "text", false),
     field("sourcing", "How we found it", "text", false),
+    field("contact", "Contact details", "text", false),
+    ...leadMetadata(false),
   ],
   noOrNotNow: [
     field(TEAM_PIC, "PIC", "person", true),
@@ -127,10 +157,12 @@ const DEFAULT_FIELDS: Record<CompanyGroup, CompanyField[]> = {
     field("date", "Last action", "date", true),
     field("pic", "Contact person", "text", false),
     field(GBA_TRIALS, "GBA trials", "choices", false),
+    field("contact", "Contact details", "text", false),
+    ...leadMetadata(false),
   ],
 };
 
-export const DEFAULT_COMPANY_SETTINGS: CompanySettings = { options: DEFAULT_OPTIONS, fields: DEFAULT_FIELDS };
+export const DEFAULT_COMPANY_SETTINGS: CompanySettings = { options: DEFAULT_OPTIONS, fields: DEFAULT_FIELDS, toApproachLayout: "leads-1" };
 
 const GROUPS: CompanyGroup[] = ["active", "dealDone", "noOrNotNow", "toApproach"];
 
@@ -166,8 +198,11 @@ export function readCompanySettings(data: unknown): CompanySettings {
     for (const g of GROUPS) {
       const list = stored.fields[g];
       if (!Array.isArray(list)) continue;
-      const kept = list.filter((f) => f && typeof f.key === "string" && typeof f.label === "string");
-      const merged = kept.map((f) => ({ ...f, shown: f.shown !== false, own: !!f.own }));
+      const merged: CompanyField[] = [];
+      for (const f of list) {
+        if (!f || typeof f.key !== "string" || typeof f.label !== "string" || merged.some((field) => field.key === f.key)) continue;
+        merged.push({ ...f, shown: f.shown !== false, own: !!f.own });
+      }
       DEFAULT_FIELDS[g].forEach((d, i) => {
         if (merged.some((f) => f.key === d.key)) return;
         const before = DEFAULT_FIELDS[g].slice(0, i).reverse().find((p) => merged.some((f) => f.key === p.key));
@@ -176,6 +211,18 @@ export function readCompanySettings(data: unknown): CompanySettings {
         if (d.key === TEAM_PIC && merged.some((f) => f.label.trim().toLowerCase() === d.label.toLowerCase())) added.label = "Team PIC";
         merged.splice(before ? merged.findIndex((f) => f.key === before.key) + 1 : 0, 0, added);
       });
+      if (g === "toApproach" && stored.toApproachLayout !== settings.toApproachLayout) {
+        const byKey = new Map(merged.map((f) => [f.key, f]));
+        const ordered = DEFAULT_FIELDS.toApproach.map(({ key }) => byKey.get(key)!);
+        const source = byKey.get("sourcing")!;
+        if (source.label === "How we found it" && !merged.some((f) => f.label.trim().toLowerCase() === "lead source")) {
+          source.label = "Lead source";
+        }
+        const own = merged.filter((f) => !ordered.includes(f));
+        ordered.splice(ordered.findIndex((f) => f.key === "notes") + 1, 0, ...own);
+        settings.fields[g] = ordered;
+        continue;
+      }
       settings.fields[g] = merged;
     }
   }

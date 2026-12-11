@@ -69,13 +69,12 @@ export class SettingsError extends Error {
 
 // Reads, changes and writes the record in one transaction, so two people
 // changing settings at once don't undo each other.
-async function changeSettings(message: string, change: (s: CompanySettings) => void): Promise<CompanySettings> {
+async function changeSettings(message: string, change: (s: CompanySettings) => void | false): Promise<CompanySettings> {
   assertOnline(message);
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(SETTINGS_REF());
     const settings = readCompanySettings(snap.data());
-    change(settings);
-    tx.set(SETTINGS_REF(), JSON.parse(JSON.stringify(settings)));
+    if (change(settings) !== false) tx.set(SETTINGS_REF(), JSON.parse(JSON.stringify(settings)));
     return settings;
   });
 }
@@ -180,6 +179,18 @@ function findField(s: CompanySettings, group: CompanyGroup, key: string): Compan
 export async function setFieldShown(group: CompanyGroup, key: string, shown: boolean): Promise<void> {
   await changeSettings("No connection. The fields weren't changed.", (s) => {
     findField(s, group, key).shown = shown;
+  });
+}
+
+export async function moveLeadField(key: string, neighbour: string, direction: "up" | "down"): Promise<void> {
+  await changeSettings("No connection. The field wasn't moved.", (s) => {
+    const fields = s.fields.toApproach;
+    const field = findField(s, "toApproach", key);
+    const from = fields.indexOf(field);
+    const to = fields.indexOf(findField(s, "toApproach", neighbour));
+    if (direction === "up" ? from <= to : from >= to) return false;
+    fields.splice(from, 1);
+    fields.splice(to, 0, field);
   });
 }
 

@@ -409,6 +409,53 @@
   background: linear-gradient(90deg, var(--surface-sheet) 85%, transparent);
 }
 
+.qualified {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+}
+
+.qualify svg {
+  color: var(--g-lead-ink);
+  opacity: 1;
+}
+
+.qualify:disabled {
+  cursor: default;
+  opacity: .45;
+}
+
+@media (min-width: 761px) {
+  .leads .title {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .leads .name,
+  .qualified {
+    z-index: 4;
+  }
+
+  .qualified {
+    position: sticky;
+    left: calc(var(--lead-company-width) + 14px);
+    margin-left: -14px;
+    padding-left: 14px;
+  }
+
+  .row .qualified {
+    margin-block: -9px;
+    background: var(--surface);
+  }
+
+  .head .qualified,
+  .leads .head .name {
+    background: linear-gradient(var(--surface-sheet), var(--surface-sheet)), var(--surface);
+  }
+}
+
 .mono {
   display: grid;
   flex: none;
@@ -482,9 +529,57 @@
   line-height: 15px;
 }
 
-.cell:hover {
+.cell:not(.readOnlyCell):hover {
   background: rgba(47, 107, 234, .07);
   box-shadow: inset 0 0 0 1px rgba(47, 107, 234, .25);
+}
+
+.stamp {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.readOnlyCell {
+  cursor: default;
+}
+
+.addedBy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border-radius: 50%;
+}
+
+.addedByName {
+  display: none;
+}
+
+@media (min-width: 761px) {
+  .addedBy:focus-visible {
+    z-index: 3;
+  }
+
+  .addedBy:focus-visible .addedByName {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    display: block;
+    width: max-content;
+    max-width: 240px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: var(--t-label);
+    overflow-wrap: anywhere;
+  }
+
+  .row:not(:last-child) .addedBy:focus-visible .addedByName {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
 }
 
 .row {
@@ -702,6 +797,34 @@
     padding: 0;
     border-radius: 0;
     background: none;
+  }
+
+  .leads .title {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .qualified {
+    min-height: 44px;
+    padding-inline: 8px 4px;
+    gap: 8px;
+  }
+
+  .readOnlyCell {
+    flex-shrink: 1;
+  }
+
+  .leads .readOnlyCell {
+    flex-basis: 100%;
+  }
+
+  .readOnlyCell .lbl {
+    flex: none;
+  }
+
+  .addedByName {
+    display: block;
+    overflow-wrap: anywhere;
   }
 
   .row .mono {
@@ -955,7 +1078,7 @@
   text-align: left;
 }
 
-.pv:hover {
+button.pv:hover {
   background: rgba(47, 107, 234, .06);
   box-shadow: inset 0 0 0 1px rgba(47, 107, 234, .22);
 }

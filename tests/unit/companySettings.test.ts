@@ -11,6 +11,7 @@ import {
   CompaniesBehindError,
   DEFAULT_COMPANY_SETTINGS,
   fieldNameTaken,
+  moveLeadField,
   moveOption,
   nearestOptionColour,
   readCompanySettings,
@@ -78,9 +79,10 @@ describe("reading (falls back to the defaults)", () => {
     expect(s.options.priority).toEqual(DEFAULT_COMPANY_SETTINGS.options.priority);
   });
 
-  it("puts a built-in field missing from the stored record where the defaults have it", () => {
+  it("keeps the team's order after the leads layout has been saved", () => {
     const own = { key: "own_1", label: "Budget", type: "number", shown: true, own: true };
     const s = readCompanySettings({
+      toApproachLayout: "leads-1",
       fields: {
         toApproach: [
           { key: "priority", label: "Priority", type: "choice", shown: true, own: false },
@@ -89,11 +91,26 @@ describe("reading (falls back to the defaults)", () => {
         ],
       },
     });
-    // The PIC leads; Type goes after Priority, the field before it in the defaults; the team's own field keeps its place.
-    expect(s.fields.toApproach.slice(0, 5).map((f) => f.key)).toEqual(["teamPic", "priority", "type", "industry", "sourcing"]);
-    expect(s.fields.toApproach[0]).toEqual({ key: "teamPic", label: "PIC", type: "person", shown: true, own: false });
+    expect(s.fields.toApproach.filter((f) => ["priority", "own_1", "reach"].includes(f.key)).map((f) => f.key)).toEqual(["priority", "own_1", "reach"]);
     expect(s.fields.toApproach.map((f) => f.key)).toContain("own_1");
     expect(s.fields.toApproach).toHaveLength(DEFAULT_COMPANY_SETTINGS.fields.toApproach.length + 1);
+  });
+
+  it("moves a lead field once, saving the layout and keeping a simultaneous rename", async () => {
+    await seed("tasks", "settings", [{ id: "companies", fields: { toApproach: [
+      { key: "sourcing", label: "How we found it", type: "text", shown: true, own: false },
+      { key: "industry", label: "Industry", type: "text", shown: false, own: false },
+    ] } }]);
+    await Promise.all([
+      moveLeadField("addedBy", "addedAt", "down"),
+      renameField("toApproach", "industry", "Sector"),
+    ]);
+    await moveLeadField("addedBy", "addedAt", "down"); // the same move after a lost reply
+    const raw = await readFields("tasks", "settings/companies");
+    expect(raw).toMatchObject({ toApproachLayout: "leads-1" });
+    expect((await storedSettings()).fields.toApproach.slice(0, 3)).toMatchObject([
+      { key: "addedAt" }, { key: "addedBy" }, { key: "industry", label: "Sector", shown: false },
+    ]);
   });
 
   it("calls the team's PIC “Team PIC” where another field is already named PIC", () => {

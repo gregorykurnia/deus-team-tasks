@@ -1,10 +1,11 @@
 // Companies (task 3.8, guide 6.5, 4.9, 4.10): the four group tiles, where to act on Active, filters, sort, search with
-// "found in other groups", and the list with its empty and loading states. Nothing here writes data; editing is in
-// companies-editing.spec.ts.
+// "found in other groups", the list's empty and loading states, and qualification from To approach.
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { company, isoDay, seedCompanies } from "./data";
-import { shortDate, weekdayDate } from "../../lib/dates";
+import { company, isoDay, seedCompanies, settledOnline, storedById } from "./data";
+import { addDays, jakartaDateTime, shortDate, weekdayDate } from "../../lib/dates";
+
+test.use({ timezoneId: "UTC" });
 
 const tile = (page: Page, name: string) => page.getByRole("group", { name: "Groups of companies" }).getByRole("button", { name: new RegExp(`^${name}\\s*\\d`) }); // the count follows the name: Active isn't Active clients and partners
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "Filter, sort and export" });
@@ -86,11 +87,11 @@ test("B8: Status, Priority and Product narrow the list, show their value, and cl
   await page.getByRole("menuitemradio", { name: "Meeting Soon" }).click();
   await expect.poll(() => names(page)).toEqual(["Borneo Retail"]);
 
-  // To approach has Priority but no Status or Product.
+  // To approach has Desired product and Priority, and no Status.
   await tile(page, "To approach").click();
   await expect(filter(page, "Priority")).toBeVisible();
   await expect(filter(page, "Status")).toHaveCount(0);
-  await expect(filter(page, "Product")).toHaveCount(0);
+  await expect(filter(page, "Product")).toBeVisible();
 });
 
 test("B9: the sort menu and the column heads order the list, empty values last either way round", { tag: "@phone" }, async ({ page, isMobile }) => {
@@ -193,4 +194,221 @@ test("5.13: on a phone the tiles go two by two and each company is a card with l
   await expect(card.getByText("Missed by 2 days")).toBeVisible();
   const box = await card.boundingBox();
   expect(box!.width).toBeLessThanOrEqual(390);
+});
+
+const LEADS_URL = "/companies?group=to-approach";
+const LONG_COMPANY = "Nusantara Integrated Retail and Logistics Holdings";
+const LONG_NAME = "Alexandra Natasha Prameswari Tan";
+const CONTACT_DETAILS = "+62 812 5555 1234, maya@juniper.example, linkedin.com/in/maya-at-juniper";
+const leadNames = [LONG_COMPANY, "Borneo Retail", "Citra Mart", "Legacy Holdings"];
+
+async function seedLeads(page: Page) {
+  const today = jakartaDateTime(Date.now())!.date;
+  const stamp = Date.parse(`${today}T07:32:00Z`);
+  const thisYear = Number(today.slice(0, 4));
+  const oldStamp = Date.parse(`${thisYear - 1}${today.slice(4)}T07:32:00Z`);
+  const date = addDays(today, -13);
+  await page.clock.setFixedTime(new Date(`${today}T12:00:00Z`));
+  await seedCompanies([
+    company(4, { company: LONG_COMPANY, _raw: true, status: "", date, addedBy: LONG_NAME, addedAt: stamp, industry: "Retail logistics", product: "Warehouse analytics", pic: "Rina Putri", contact: CONTACT_DETAILS, sourcing: "Partner referral", teamPic: "Maya Chen", priority: "High", type: "Client", reach: addDays(today, 7), notes: "Call next week" }),
+    company(3, { company: "Borneo Retail", _raw: true, status: "", date, addedBy: "Dewi", addedAt: stamp - 5 * 3_600_000 }),
+    company(2, { company: "Citra Mart", _raw: true, status: "", addedBy: "Maya Chen", addedAt: oldStamp }),
+    company(1, { company: "Legacy Holdings", _raw: true, status: "" }),
+  ]);
+  await page.goto(LEADS_URL);
+  return { today, date, stamp, oldStamp };
+}
+
+const leadShot = (page: Page, name: string) => page.screenshot({
+  path: `test-results/L2/${name}.png`,
+  animations: "disabled",
+  style: "nextjs-portal { display: none; }",
+});
+const tick = (page: Page, company: string) => row(page, company).getByRole("button", { name: `Move ${company} to Active` });
+
+test("L2: the linked leads list sorts by Jakarta Added on and keeps the first columns in view", async ({ page }) => {
+  const { today, oldStamp } = await seedLeads(page);
+  await expect.poll(() => names(page)).toEqual(leadNames);
+  const first = row(page, LONG_COMPANY);
+  const avatar = first.getByRole("img", { name: `Added by ${LONG_NAME}` });
+  await expect(avatar).toContainText("AT");
+  await expect(row(page, "Borneo Retail").getByRole("img", { name: "Added by Dewi" })).toContainText("DE");
+  await expect(row(page, "Citra Mart").getByRole("img", { name: "Added by Maya Chen" })).toContainText("MC");
+  const currentDay = shortDate(today, today);
+  const oldLabel = shortDate(jakartaDateTime(oldStamp)!.date, today);
+  await expect(first.getByText(`${currentDay}, 14:32`, { exact: true })).toBeVisible();
+  await expect(row(page, "Borneo Retail").getByText(`${currentDay}, 09:32`, { exact: true })).toBeVisible();
+  await expect(row(page, "Citra Mart").getByText(`${oldLabel}, 14:32`, { exact: true })).toBeVisible();
+  await expect(row(page, "Legacy Holdings").locator("[data-readonly]")).toHaveText(["Added by–", "Added on–"]);
+  await expect(first.getByRole("button", { name: /Added (by|on).*Change/ })).toHaveCount(0);
+  await avatar.hover();
+  await expect(avatar).toHaveAttribute("title", LONG_NAME);
+  const date = first.getByText(`${currentDay}, 14:32`, { exact: true });
+  await date.hover();
+  await expect(date).toHaveAttribute("title", `${shortDate(today, "")}, 14:32 (Jakarta time)`);
+
+  const companyHead = page.getByRole("button", { name: "Company", exact: true });
+  const wrap = companyHead.locator("../../../..");
+  for (const [width, through] of [[1920, "Lead source"], [1440, "Contact person"], [1024, "Industry"]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const head = page.getByRole("button", { name: through, exact: true });
+    const edge = (await wrap.boundingBox())!;
+    const col = (await head.boundingBox())!;
+    expect(col.x + col.width).toBeLessThanOrEqual(edge.x + edge.width);
+    const addedByHead = page.getByRole("button", { name: "Added by", exact: true });
+    expect(await addedByHead.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const intro = await companyHead.boundingBox();
+    const qualified = await page.getByText("Qualified", { exact: true }).first().boundingBox();
+    expect(qualified!.x).toBeGreaterThanOrEqual(intro!.x + intro!.width);
+    if (width === 1440) {
+      await tick(page, LONG_COMPANY).focus();
+      await page.keyboard.press("Tab");
+      await expect(avatar).toBeFocused();
+      const popup = avatar.getByText(LONG_NAME);
+      await expect(popup).toBeVisible();
+      const avatarBox = (await avatar.boundingBox())!;
+      expect((await popup.boundingBox())!.y).toBeGreaterThan(avatarBox.y + avatarBox.height);
+    } else {
+      await page.mouse.move(1, 1);
+      await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    }
+    await leadShot(page, `leads-${width}`);
+  }
+  const clipped = (el: Element) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis";
+  expect(await first.getByRole("link", { name: LONG_COMPANY }).locator("..").evaluate(clipped)).toBe(true);
+  expect(await first.getByText(CONTACT_DETAILS, { exact: true }).evaluate(clipped)).toBe(true);
+
+  // Scroll to the last column with the browser's scrollport, and check that the pinned cells still have separate bounds.
+  await wrap.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect.poll(() => wrap.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const edge = (await wrap.boundingBox())!;
+  const pinnedName = (await first.getByRole("link", { name: LONG_COMPANY }).locator("../../..").boundingBox())!;
+  const pinnedTick = (await tick(page, LONG_COMPANY).boundingBox())!;
+  expect(pinnedTick.x).toBeGreaterThanOrEqual(pinnedName.x + pinnedName.width);
+  const menu = (await row(page, "Legacy Holdings").getByRole("button", { name: "More for Legacy Holdings" }).boundingBox())!;
+  expect(pinnedTick.x + pinnedTick.width).toBeLessThan(menu.x);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(edge.x + edge.width);
+  await leadShot(page, "leads-scroll-end-1024");
+
+  await wrap.evaluate((el) => { el.scrollLeft = 0; });
+  await page.getByRole("button", { name: /Added on\s*, sorted descending/ }).click();
+  await expect.poll(() => names(page)).toEqual(["Citra Mart", "Borneo Retail", LONG_COMPANY, "Legacy Holdings"]);
+  await page.getByRole("button", { name: /Added on\s*, sorted ascending/ }).click();
+  await expect.poll(() => names(page)).toEqual(leadNames);
+  await page.goto(`${LEADS_URL}&sort=company&dir=asc`);
+  await expect.poll(() => names(page)).toEqual(["Borneo Retail", "Citra Mart", "Legacy Holdings", LONG_COMPANY]);
+});
+
+test("L2: phone lead cards show complete names, a qualification tick and the last lead above navigation", { tag: "@phone" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Uses the phone project");
+  const { today } = await seedLeads(page);
+  const first = row(page, LONG_COMPANY);
+  const last = row(page, "Legacy Holdings");
+  await expect.poll(() => names(page)).toEqual(leadNames);
+  await expect(first.getByRole("img", { name: `Added by ${LONG_NAME}` }).getByText(LONG_NAME)).toBeVisible();
+  await expect(first.getByText(`${shortDate(today, today)}, 14:32`)).toBeVisible();
+  await expect(tick(page, LONG_COMPANY)).toBeInViewport();
+  const bounds = (await first.boundingBox())!;
+  const title = first.getByRole("link", { name: LONG_COMPANY });
+  expect((await title.boundingBox())!.height).toBeGreaterThan(24);
+  expect(await title.evaluate((el) => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+  expect((await tick(page, LONG_COMPANY).boundingBox())!.x).toBeGreaterThan(bounds.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await leadShot(page, "leads-390");
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(tick(page, "Legacy Holdings")).toBeInViewport();
+  await expect(last.locator("[data-readonly]")).toHaveText(["Added by–", "Added on–"]);
+  const nav = (await page.getByRole("navigation", { name: "Main navigation" }).boundingBox())!;
+  const lastBounds = (await last.boundingBox())!;
+  expect(lastBounds.y + lastBounds.height).toBeLessThanOrEqual(nav.y);
+  await leadShot(page, "leads-scroll-end-390");
+
+  await filter(page, "Fields").click();
+  const fields = page.getByRole("dialog", { name: "Fields" });
+  await expect(fields).toBeVisible();
+  const group = (await fields.getByRole("button", { name: "To approach", exact: true }).boundingBox())!;
+  expect(group.x + group.width).toBeLessThanOrEqual(390);
+  await leadShot(page, "fields-390");
+});
+
+test("L2: a Fields move keeps its place on the linked list after reload", async ({ page }) => {
+  await seedLeads(page);
+  await filter(page, "Fields").click();
+  const fields = page.getByRole("dialog", { name: "Fields" });
+  await fields.getByRole("button", { name: "Move Added on up" }).click();
+  const stored = () => storedById("tasks", "settings", "companies");
+  await expect.poll(stored).toMatchObject({ toApproachLayout: "leads-1" });
+  await leadShot(page, "fields-1440");
+  await page.goto(LEADS_URL);
+  await expect.poll(() => names(page)).toEqual(leadNames);
+  const on = (await page.getByRole("button", { name: /Added on\s*, sorted descending/ }).boundingBox())!;
+  const by = (await page.getByRole("button", { name: "Added by", exact: true }).boundingBox())!;
+  expect(on.x).toBeLessThan(by.x);
+  await row(page, LONG_COMPANY).getByRole("link", { name: LONG_COMPANY }).click();
+  const record = page.getByRole("dialog", { name: LONG_COMPANY });
+  await expect(record.getByText(LONG_NAME, { exact: true })).toBeVisible();
+  await expect(record.getByRole("button", { name: /Added (by|on).*Change/ })).toHaveCount(0);
+  await record.getByText(LONG_NAME, { exact: true }).scrollIntoViewIfNeeded();
+  await leadShot(page, "record-1440");
+});
+
+test("L2: click and Space qualify a lead, Undo restores its fields, and offline disables the tick", async ({ page, context }) => {
+  const { today, date, stamp } = await seedLeads(page);
+  const move = tick(page, LONG_COMPANY);
+  const saved = () => storedById("clients", "pipeline", 4);
+  await expect(move).toBeEnabled();
+
+  // A rejected transaction leaves the lead in place and can be retried with the same tick.
+  const commit = /127\.0\.0\.1:8180\/v1\/projects\/[^?]+\/documents:commit(?:\?|$)/;
+  await page.route(commit, (route) => route.fulfill({
+    status: 403,
+    headers: { "Access-Control-Allow-Origin": "*" },
+    json: { error: { code: 403, status: "PERMISSION_DENIED", message: "Qualification refused for this test" } },
+  }));
+  await move.click();
+  await expect(page.getByText("The company couldn’t be moved to Active. Try again.")).toBeVisible();
+  await expect(move).toBeEnabled();
+  await expect.poll(saved).toMatchObject({ _raw: true, status: "", date });
+  await page.unroute(commit);
+
+  await seedCompanies([
+    company(5, { company: "Existing client", status: "Client / Partner Done Deal" }),
+    company(6, { company: "On hold", _hold: true, answer: "Not now" }),
+  ]);
+  await move.click();
+  await expect(row(page, LONG_COMPANY)).toHaveCount(0);
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await expect(page.getByText("The company couldn’t be moved to Active. Try again.")).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await leadShot(page, "qualified-1440");
+  await tile(page, "Active").click();
+  const active = row(page, LONG_COMPANY);
+  await expect(active.getByRole("button", { name: "Status: Meeting Soon. Change" })).toBeVisible();
+  await expect(active.getByRole("button", { name: "Last action: Today. Change" })).toBeVisible();
+  await expect(page.getByText("Qualified", { exact: true })).toHaveCount(0);
+  await expect.poll(saved).toMatchObject({ _raw: false, status: "Meeting Soon", date: today, addedBy: LONG_NAME, addedAt: stamp, contact: CONTACT_DETAILS });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await tile(page, "To approach").click();
+  await expect(move).toBeEnabled();
+  await expect.poll(saved).toMatchObject({ _raw: true, status: "", date });
+
+  await move.focus();
+  await page.keyboard.press("Space");
+  await expect(row(page, LONG_COMPANY)).toHaveCount(0);
+  await expect(page.getByText("Moved to Active", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(move).toBeEnabled();
+
+  await context.setOffline(true);
+  await expect(move).toBeDisabled();
+  await leadShot(page, "offline-1440");
+  await context.setOffline(false);
+  await settledOnline(page);
+  await expect(move).toBeEnabled();
+  for (const [group, company] of [["Active clients and partners", "Existing client"], ["No or not now", "On hold"]]) {
+    await tile(page, group).click();
+    await expect(row(page, company)).toBeVisible();
+    await expect(page.getByText("Qualified", { exact: true })).toHaveCount(0);
+  }
 });

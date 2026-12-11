@@ -249,10 +249,10 @@ export function sortCompanies(
 // The day a parked company comes back, as a sort key; one waiting to be brought back has none, so goes last.
 export const COMES_BACK = "parkedUntil";
 
-// Most recent action first; To approach opens on the soonest planned outreach, and parked companies on the soonest back.
+// Most recent action first; To approach opens on the latest leads, and parked companies on the soonest back.
 export function defaultCompanySort(group: CompanyGroup, parked = false): { key: string; dir: CompanySortDir } {
   if (parked) return { key: COMES_BACK, dir: "asc" };
-  return group === "toApproach" ? { key: "reach", dir: "asc" } : { key: "date", dir: "desc" };
+  return group === "toApproach" ? { key: "addedAt", dir: "desc" } : { key: "date", dir: "desc" };
 }
 
 /* ---------- Where to act (B6), on Active ---------- */

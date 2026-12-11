@@ -23,6 +23,7 @@ import {
 import { addedOnLabel } from "./companyDates";
 import type { PipelineEntry } from "./clientTypes";
 import type { ChoiceOption, CompanyField, CompanySettings, OptionColour } from "./companySettings";
+import { LEAD_COLUMN_WIDTHS } from "./companySettingsModel";
 import { daysBetween, plural, shortDate, todayIso, weekdayDate } from "./dates";
 import { GONE_COLD_DAYS } from "./urgency";
 
@@ -349,6 +350,7 @@ export type Cell =
   | { kind: "date"; label: string; tone: CellTone; title: string; pill: boolean; date?: string; word?: string }
   | { kind: "number"; label: string }
   | { kind: "person"; label: string } // a team member: their avatar and name
+  | { kind: "stamp"; label: string; title: string }
   | { kind: "text"; label: string };
 
 function fullDate(iso: string): string {
@@ -391,10 +393,10 @@ export function cellOf(c: PipelineEntry, field: CompanyField, group: CompanyGrou
   const v = c[field.key];
   if (v === undefined || v === null || v === "") return { kind: "empty" };
   const text = String(v);
-  if (field.key === "addedBy") return { kind: "person", label: text };
+  if (field.key === "addedBy") return text.trim() ? { kind: "person", label: text.trim() } : { kind: "empty" };
   if (field.key === "addedAt") {
     const label = addedOnLabel(v, today);
-    return label ? { kind: "text", label } : { kind: "empty" };
+    return label ? { kind: "stamp", label, title: `${addedOnLabel(v, "")} (Jakarta time)` } : { kind: "empty" };
   }
   switch (field.type) {
     case "choice":
@@ -439,13 +441,27 @@ const COLUMN_WIDTH: Record<CompanyField["type"], { css: string; min: number }> =
   long: { css: "minmax(220px, 1.6fr)", min: 220 },
   number: { css: "120px", min: 120 },
   person: { css: "150px", min: 150 },
+  addedBy: { css: "76px", min: 76 },
+  addedAt: { css: "132px", min: 132 },
 };
 
-// The columns: the pinned name, then each shown field, then Comes back for parked companies, then the row menu's.
-export function gridOf(fields: CompanyField[], comesBack = false): { columns: string; minWidth: number } {
-  const widths = [...fields.map((f) => COLUMN_WIDTH[f.type]), ...(comesBack ? [COLUMN_WIDTH.date] : [])];
+function fixedWidth(min: number) {
+  return { css: `${min}px`, min };
+}
+
+// Company and Qualified stay pinned in To approach. Comes back only appears on parked companies.
+export function gridOf(fields: CompanyField[], comesBack = false, leads = false): { columns: string; minWidth: number } {
+  const company = leads ? fixedWidth(LEAD_COLUMN_WIDTHS.company) : { css: "minmax(230px, 1.5fr)", min: 230 };
+  const widths = [
+    ...(leads ? [fixedWidth(LEAD_COLUMN_WIDTHS.qualified)] : []),
+    ...fields.map((f) => {
+      const width = leads && LEAD_COLUMN_WIDTHS[f.key];
+      return width ? fixedWidth(width) : COLUMN_WIDTH[f.type];
+    }),
+    ...(comesBack ? [COLUMN_WIDTH.date] : []),
+  ];
   return {
-    columns: ["minmax(230px, 1.5fr)", ...widths.map((w) => w.css), "40px"].join(" "),
-    minWidth: 230 + widths.reduce((n, w) => n + w.min, 0) + 40 + 14 * (widths.length + 1) + 28,
+    columns: [company.css, ...widths.map((w) => w.css), "40px"].join(" "),
+    minWidth: company.min + widths.reduce((n, w) => n + w.min, 0) + 40 + 14 * (widths.length + 1) + 28,
   };
 }

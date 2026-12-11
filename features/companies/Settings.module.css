@@ -421,6 +421,17 @@
 
 /* Phones: a field's buttons go under its name, and an option's count under its name. */
 @media (max-width: 640px) {
+  .fieldGroups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--r-m);
+  }
+
+  .fieldGroups > button {
+    min-width: 0;
+    white-space: normal;
+  }
+
   .row {
     grid-template-columns: 44px minmax(0, 1fr);
   }

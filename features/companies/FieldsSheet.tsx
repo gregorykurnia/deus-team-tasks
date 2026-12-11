@@ -11,6 +11,7 @@ import { COMPANY_GROUP_LABELS, COMPANY_GROUPS, type CompanyGroup } from "@/lib/c
 import {
   addOwnField,
   fieldNameTaken,
+  moveLeadField,
   OPTION_COLOURS,
   removedFieldsWithValues,
   removeOwnField,
@@ -38,8 +39,8 @@ import OptionsDialog, { type OptionChanges } from "./OptionsDialog";
 import { usePending } from "./usePending";
 import styles from "./Settings.module.css";
 
-export const KIND_LABELS: Record<FieldType, string> = { text: "Short text", long: "Long text", number: "Number", date: "Date", choice: "Choice", choices: "Pick several", person: "Team member" };
-const KIND_ICONS: Record<FieldType, IconName> = { text: "text", long: "para", number: "hash", date: "cal", choice: "choice", choices: "checks", person: "people" };
+export const KIND_LABELS: Record<FieldType, string> = { text: "Short text", long: "Long text", number: "Number", date: "Date", choice: "Choice", choices: "Pick several", person: "Team member", addedBy: "Automatic", addedAt: "Automatic" };
+const KIND_ICONS: Record<FieldType, IconName> = { text: "text", long: "para", number: "hash", date: "cal", choice: "choice", choices: "checks", person: "people", addedBy: "people", addedAt: "clock" };
 const KINDS: FieldType[] = ["text", "long", "number", "date", "choice"];
 
 interface FieldsSheetProps extends OptionChanges {
@@ -75,6 +76,7 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
   const [removing, setRemoving] = useState<CompanyField | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [optionsFor, setOptionsFor] = useState<CompanyField | null>(null);
+  const [moving, setMoving] = useState(false);
   const leftOver = removedFieldsWithValues(companies, settings);
 
   function pickGroup(next: CompanyGroup | null) {
@@ -91,6 +93,18 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
     } catch (err) {
       shown.drop(f.key);
       toast(failureMessage(err, "The change couldn’t be saved. Check your connection and try again."), { error: true });
+    }
+  }
+
+  async function move(f: CompanyField, neighbour: CompanyField, direction: "up" | "down") {
+    if (!online || moving) return;
+    setMoving(true);
+    try {
+      await moveLeadField(f.key, neighbour.key, direction);
+    } catch (err) {
+      toast(failureMessage(err, "The field couldn’t be moved. Try again."), { error: true });
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -159,7 +173,7 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
     }
   }
 
-  function row(f: CompanyField) {
+  function row(f: CompanyField, index: number) {
     const on = shown.value(f.key, f.shown);
     const editing = renaming?.key === f.key ? renaming : null;
     const count = f.type === "choice" ? (settings.options[f.key] ?? []).length : 0;
@@ -211,6 +225,15 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
         )}
         {!editing && (
           <div className={styles.acts}>
+            {group === "toApproach" && (["up", "down"] as const).map((direction) => {
+              const neighbour = fields[index + (direction === "up" ? -1 : 1)];
+              return (
+                <Button key={direction} variant="icon" aria-label={`Move ${f.label} ${direction}`} title={`Move ${direction}`}
+                  disabled={!online || moving || !neighbour} onClick={() => void move(f, neighbour, direction)}>
+                  <Icon name={direction} size={16} />
+                </Button>
+              );
+            })}
             {f.type === "choice" && (
               <Button small variant="quiet" onClick={() => setOptionsFor(f)}>
                 <Icon name="choice" size={16} />
@@ -252,7 +275,8 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
           </>
         }
       >
-        <Segmented label="Group of companies" full options={COMPANY_GROUPS.map((g) => ({ value: g, label: COMPANY_GROUP_LABELS[g] }))} value={group} onChange={pickGroup} />
+        <Segmented label="Group of companies" full className={styles.fieldGroups}
+          options={COMPANY_GROUPS.map((g) => ({ value: g, label: COMPANY_GROUP_LABELS[g] }))} value={group} onChange={pickGroup} />
         <p className={styles.intro}>
           Switch on what the <b>{label}</b> list shows. Every field stays in each company’s record, and exports use the fields shown here. Changes apply for
           everyone on the team.
@@ -270,9 +294,9 @@ export default function FieldsSheet({ group, settings, companies, online, onGrou
               </small>
             </div>
           </div>
-          {fields.map((f) => (
+          {fields.map((f, index) => (
             <div key={f.key} role="listitem">
-              {row(f)}
+              {row(f, index)}
             </div>
           ))}
         </div>
